@@ -4,6 +4,9 @@ import type { TrekMailClient } from "../client.js";
 import type { Config } from "../config.js";
 import { callApi, errorResult } from "./util.js";
 
+const imapEncryption = z.enum(["ssl", "tls", "starttls"])
+  .describe("Use ssl for implicit TLS or starttls for a required upgrade. tls is the legacy implicit mode.");
+
 // Connection fields — mirror the API's ExternalAccountManager::connectionRules
 // (keep in lockstep; drift here is the classic MCP-vs-API failure).
 const connectionShape = {
@@ -14,7 +17,7 @@ const connectionShape = {
   password: z.string().max(1024).describe("Password / app password (app-password providers strip spaces)"),
   imap_host: z.string().max(255),
   imap_port: z.union([z.literal(143), z.literal(993)]),
-  imap_encryption: z.enum(["ssl", "tls"]),
+  imap_encryption: imapEncryption,
   imap_username: z.string().max(255).optional().describe("Defaults to the email address"),
   smtp_host: z.string().max(255),
   smtp_port: z.union([z.literal(465), z.literal(587), z.literal(2525)]),
@@ -86,7 +89,7 @@ export function registerMessageExternalAccountTools(
       smtp_password: z.string().max(1024).optional(),
       imap_host: z.string().max(255).optional(),
       imap_port: z.union([z.literal(143), z.literal(993)]).optional(),
-      imap_encryption: z.enum(["ssl", "tls"]).optional(),
+      imap_encryption: imapEncryption.optional(),
       imap_username: z.string().max(255).optional(),
       smtp_host: z.string().max(255).optional(),
       smtp_port: z.union([z.literal(465), z.literal(587), z.literal(2525)]).optional(),
