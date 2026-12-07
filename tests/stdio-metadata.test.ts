@@ -8,7 +8,7 @@ import lockMetadata from "../package-lock.json" with { type: "json" };
 import { PACKAGE_VERSION } from "../src/config.js";
 
 describe("stdio release metadata", () => {
-  it("advertises the installed package version and all 285 tools", async () => {
+  it("advertises the installed version and supported external account encryption modes", async () => {
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [
@@ -30,7 +30,14 @@ describe("stdio release metadata", () => {
     try {
       await client.connect(transport);
       expect(client.getServerVersion()?.version).toBe(packageMetadata.version);
-      expect((await client.listTools()).tools).toHaveLength(289);
+      const { tools } = await client.listTools();
+      expect(tools).toHaveLength(289);
+      for (const name of ["test_external_account", "create_external_account", "update_external_account"]) {
+        expect(tools.find((tool) => tool.name === name)?.inputSchema.properties).toMatchObject({
+          imap_encryption: { enum: ["ssl", "tls", "starttls"] },
+          smtp_encryption: { enum: ["ssl", "tls"] },
+        });
+      }
     } finally {
       await client.close();
     }
