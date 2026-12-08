@@ -165,6 +165,8 @@ export class TrekMailApiError extends Error {
     if (privateNoteAction) text += `\nAction: ${privateNoteAction}`;
     const inviteAction = INVITE_ACTIONS[this.code];
     if (inviteAction) text += `\nAction: ${inviteAction}`;
+    const sendingIpAction = SENDING_IP_ACTIONS[this.code];
+    if (sendingIpAction) text += `\nAction: ${sendingIpAction}`;
     const details = this.extra["details"];
     if (
       this.code === "validation_error" &&
@@ -232,6 +234,21 @@ const INVITE_ACTIONS: Readonly<Record<string, string>> = {
     "Nothing to cancel: an expired invitation no longer holds the mailbox name. create_invite works for that name, or resend_invite revives this invitation with a new link.",
   mailbox_limit_reached:
     "Do not retry unchanged: this domain has no mailbox left on the plan, and pending invitations count. Free one first: cancel an invitation the user no longer needs (list_invites, then cancel_invite) or delete an unused mailbox (create_delete_intent).",
+};
+
+/**
+ * Sending IP refusals (set_domain_sending_ip, set_account_sending_ip_default)
+ * name the tool that moves things on. The API hint names the REST call.
+ */
+const SENDING_IP_ACTIONS: Readonly<Record<string, string>> = {
+  sending_ip_not_ready:
+    "Do not retry with this IP. Call list_sending_ips and choose an IP whose selectable is true.",
+  domain_not_on_managed_smtp:
+    "Put the domain on managed SMTP first (set_domain_smtp with smtp_mode platform), then repeat this call.",
+  sending_ip_paused:
+    "Do not retry. Tell the user to contact support to have the paused IP reviewed.",
+  sending_ip_route_changed:
+    "Read the routes again (list_sending_ips or get_domain_sending_ip), then repeat this call with an IP whose selectable is true.",
 };
 
 /**

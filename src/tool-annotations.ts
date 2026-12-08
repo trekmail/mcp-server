@@ -16,7 +16,7 @@ const ADDITIVE = new Set([
 
 const OPEN_WORLD = new Set([
   "agent_buy_verifier_credits", "agent_subscribe_mail_plan",
-  "agent_subscribe_drive_addon", "agent_subscribe_white_label",
+  "agent_subscribe_drive_addon", "agent_subscribe_white_label", "agent_subscribe_dedicated_ip",
   "send_message", "schedule_message", "reschedule_message", "respond_to_invitation", "create_invite",
   "create_invites_bulk", "resend_invite", "invite_white_label_member", "resend_white_label_invitation",
   "validate_cloudflare_token", "list_cloudflare_zones", "connect_cloudflare_domains",
@@ -36,6 +36,7 @@ const OPEN_WORLD = new Set([
   "update_domain_catch_all", "create_mail_rule", "update_mail_rule",
   "reorder_mail_rules", "set_auto_reply", "upload_sieve_script",
   "set_domain_smtp", "set_account_smtp_default",
+  "set_domain_sending_ip", "set_account_sending_ip_default",
   // These operations can also target an independently hosted IMAP account.
   // Use the conservative hint for the complete tool, including its optional
   // external_account_id path; ownership and scope checks still apply.

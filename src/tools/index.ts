@@ -22,6 +22,7 @@ import { registerMigrationTools } from "./migrations.js";
 import { registerTicketTools } from "./tickets.js";
 import { registerSmtpTools } from "./smtp.js";
 import { registerDomainSmtpTools } from "./domain-smtp.js";
+import { registerSendingIpTools } from "./sending-ips.js";
 import { registerBrandingTools } from "./branding.js";
 import { registerMessageToolHandlers } from "./messages.js";
 import { registerMessageFolderTools } from "./message-folders.js";
@@ -76,6 +77,7 @@ export function registerInfraTools(
   registerTicketTools(server, client, { allowDestructive: config.allowDestructive });
   registerSmtpTools(server, client, config);
   registerDomainSmtpTools(server, client, config);
+  registerSendingIpTools(server, client, config);
   registerBrandingTools(server, client, config);
   registerWhiteLabelTools(server, client, config);
   registerMessageTokenTools(server, client, config);

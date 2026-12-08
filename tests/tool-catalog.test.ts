@@ -29,17 +29,17 @@ function registeredToolNames(): Set<string> {
 
 describe("tool catalog", () => {
   it("has an explicit version and deterministic parity hash", () => {
-    expect(TOOL_CATALOG_VERSION).toBe("2026-11-25.1");
-    expect(TOOL_CATALOG_HASH).toBe("12dacac6");
+    expect(TOOL_CATALOG_VERSION).toBe("2026-12-08.1");
+    expect(TOOL_CATALOG_HASH).toBe("dcf37798");
   });
 
-  it("covers all 289 registered tools exactly once", () => {
+  it("covers all 296 registered tools exactly once", () => {
     const registered = registeredToolNames();
     const catalogued = new Set(TOOL_CATALOG.map((entry) => entry.name));
 
-    expect(registered.size).toBe(289);
-    expect(TOOL_CATALOG).toHaveLength(289);
-    expect(TOOL_CATALOG_BY_NAME.size).toBe(289);
+    expect(registered.size).toBe(296);
+    expect(TOOL_CATALOG).toHaveLength(296);
+    expect(TOOL_CATALOG_BY_NAME.size).toBe(296);
     expect([...registered].filter((name) => !catalogued.has(name))).toEqual([]);
     expect([...catalogued].filter((name) => !registered.has(name))).toEqual([]);
   });
@@ -170,6 +170,37 @@ describe("tool catalog", () => {
       safetyGate: "destructive",
     });
 
+    // Dedicated sending IPs: the routing tools take the domain SMTP route's
+    // scopes, the add-on reads billing:read; nothing here can buy or cancel.
+    for (const name of ["list_sending_ips", "get_domain_sending_ip"]) {
+      expect(TOOL_CATALOG_BY_NAME.get(name), name).toMatchObject({
+        toolset: "delivery",
+        anyOfCapabilities: ["smtp:read"],
+        allOfCapabilities: [],
+        access: "read",
+        requiresAllDomains: false,
+      });
+      expect(TOOL_CATALOG_BY_NAME.get(name)?.safetyGate, name).toBeUndefined();
+    }
+    for (const name of ["set_domain_sending_ip", "set_account_sending_ip_default"]) {
+      expect(TOOL_CATALOG_BY_NAME.get(name), name).toMatchObject({
+        toolset: "delivery",
+        anyOfCapabilities: ["smtp:write"],
+        allOfCapabilities: [],
+        access: "write",
+        safetyGate: "destructive",
+      });
+    }
+    for (const name of ["get_dedicated_ip_addon", "get_dedicated_ip_pricing"]) {
+      expect(TOOL_CATALOG_BY_NAME.get(name), name).toMatchObject({
+        toolset: "core",
+        anyOfCapabilities: ["billing:read"],
+        allOfCapabilities: [],
+        access: "read",
+      });
+      expect(TOOL_CATALOG_BY_NAME.get(name)?.safetyGate, name).toBeUndefined();
+    }
+
     // Linking existing Cloudflare domains takes cloudflare:write alone; Laravel
     // asks for domains:create only when an entry adds a domain.
     expect(TOOL_CATALOG_BY_NAME.get("connect_cloudflare_domains")).toMatchObject({
@@ -183,13 +214,15 @@ describe("tool catalog", () => {
     // a domain- or mailbox-confined caller; WhiteLabelClientLimitController::
     // constrainedWriterRefusal refuses a domain-confined member or key. Tools
     // that a confined caller can still use with other arguments are not here.
+    // set_account_sending_ip_default: Api\V1\SendingIpController::updateDefault
+    // refuses a domain- or mailbox-confined caller (token_resource_constrained).
     expect(TOOL_CATALOG.filter((entry) => entry.requiresAllDomains).map((entry) => entry.name).sort())
-      .toEqual(["remove_client_limit", "set_client_limit", "update_account"]);
+      .toEqual(["remove_client_limit", "set_account_sending_ip_default", "set_client_limit", "update_account"]);
     // drive_folder_stop_sharing: Api\V1\Drive\FolderController::stopSharing
     // refuses a mailbox-confined caller (no mailbox stops a share, as in
     // webmail) and is a no-op on a folder that is not shared.
     expect(TOOL_CATALOG.filter((entry) => entry.requiresAllMailboxes).map((entry) => entry.name).sort())
-      .toEqual(["drive_folder_stop_sharing", "update_account"]);
+      .toEqual(["drive_folder_stop_sharing", "set_account_sending_ip_default", "update_account"]);
 
     const confined = { domainIds: [7], mailboxIds: null };
     const mailboxOnly = { domainIds: null, mailboxIds: [9] };

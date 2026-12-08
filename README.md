@@ -1,8 +1,8 @@
 # TrekMail MCP Server
 
-A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 289 agent tools. This is a thin adapter — all business logic lives in the TrekMail API; this server handles transport, authentication, retries, and safety gates.
+A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 296 agent tools. This is a thin adapter — all business logic lives in the TrekMail API; this server handles transport, authentication, retries, and safety gates.
 
-Current release: package **1.19.2**, catalogue **2026-11-25.1**.
+Current release: package **1.20.0**, catalogue **2026-12-08.1**.
 
 ## Connect in Claude
 
@@ -46,7 +46,7 @@ The MCP server supports two independent token types. At least one is required:
 
 | Token | Env Var | Prefix | Unlocks |
 |-------|---------|--------|---------|
-| **Ops token** | `TREKMAIL_API_TOKEN` | `tm_live_` | 224 infrastructure tools (White Label branding, clients, team access, client storage limits and activity; domains; DNS; mailboxes; Drive; migrations; SMTP; tickets; account; billing; verifier; Cloudflare; and related administration) |
+| **Ops token** | `TREKMAIL_API_TOKEN` | `tm_live_` | 231 infrastructure tools (White Label branding, clients, team access, client storage limits and activity; domains; DNS; mailboxes; Drive; migrations; SMTP; dedicated sending IPs; tickets; account; billing; verifier; Cloudflare; and related administration) |
 | **Message token** | `TREKMAIL_MESSAGE_TOKEN` | `tm_msg_` | 65 message tools (messages, attachments, drafts, bulk actions, folders, scheduled send, contacts, contact groups, calendar, compose helpers, connected accounts, identities, templates, blocked senders) |
 
 Tools are registered conditionally — only token types you provide get their tools. You can supply one or both:
@@ -72,8 +72,8 @@ npm start
 | `TREKMAIL_API_TOKEN` | At least one token | — | Ops token (must start with `tm_live_`) |
 | `TREKMAIL_MESSAGE_TOKEN` | At least one token | — | Message token (must start with `tm_msg_`) |
 | `TREKMAIL_TIMEOUT_MS` | No | `30000` | Request timeout in milliseconds |
-| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.19.2` | User-Agent header |
-| `TREKMAIL_ALLOW_DESTRUCTIVE` | No | `false` | Enable high-impact changes (White Label access/branding, mailbox storage sizes and client storage limits, delete intents, domain deletion, forwarding, password changes, SMTP, credential revocation, Drive trash/purge, and message deletion) |
+| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.20.0` | User-Agent header |
+| `TREKMAIL_ALLOW_DESTRUCTIVE` | No | `false` | Enable high-impact changes (White Label access/branding, mailbox storage sizes and client storage limits, delete intents, domain deletion, forwarding, password changes, SMTP, sending IPs, credential revocation, Drive trash/purge, and message deletion) |
 | `TREKMAIL_ALLOW_SENDING` | No | `false` | Enable external sends, including `send_message` and White Label invitations |
 | `TREKMAIL_ALLOW_MIGRATION` | No | `false` | Enable migration write tools (`start_migration`, `retry_migration`, `delete_migration`, `delete_bulk_migration`, `update_bulk_migration_job_password`, `test_migration_connection`) |
 | `TREKMAIL_TOOLSETS` | No | all | Comma-separated product sets to register, for example `email` or `email,contacts,calendar` |
@@ -108,12 +108,12 @@ TREKMAIL_SCOPE_AWARE_REGISTRATION=true \
 npm start
 ```
 
-## Tools (289)
+## Tools (296)
 
-> The full catalog is **289** tools over stdio. On the hosted **HTTP** transport
+> The full catalog is **296** tools over stdio. On the hosted **HTTP** transport
 > `drive_file_upload` is intentionally not registered (its `local_path` would read
 > files on our server — see the note in `src/tools/drive.ts`), so the HTTP MCP
-> exposes 288. Tools also split by token type: **65** need a message token
+> exposes 295. Tools also split by token type: **65** need a message token
 > (`tm_msg_`), the rest an ops token (`tm_live_`).
 > These are full catalog totals. A directory profile or a restricted grant can
 > expose a smaller set, including browser handoffs for sensitive setup.
@@ -382,6 +382,15 @@ Connect and manage external mailboxes (Gmail/Outlook/IMAP) the mailbox reads and
 - **get_account_smtp_default** — Get the account-wide default route new domains start on (`default_smtp_mode` + `effective_default_smtp_mode` plan-baseline fallback)
 - **set_account_smtp_default** — Set the account-wide default (`platform` / `profile` / `not_configured`); optional `apply_to_all` switches every existing domain now (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
 
+### Dedicated Sending IPs (ops token)
+Every one of these answers `not_found` while dedicated IPs are not available on the platform. Nothing here buys or cancels an IP: an agent buys the first paid one with `agent_subscribe_dedicated_ip` (Agent Purchases).
+- **list_sending_ips**: The account's dedicated IPs: state, `selectable`, reverse-DNS name, the account default and the domains that send from each; `source` only with `billing:read`
+- **get_domain_sending_ip**: A domain's sending IP: `mode` (`inherit` / `shared` / `dedicated`), `origin`, the IP in use and the IPs the domain can choose
+- **set_domain_sending_ip**: Choose the IP a domain sends from; the domain must send with managed SMTP (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
+- **set_account_sending_ip_default**: Set the IP that `inherit` domains send from, or clear it with `ip_id: null`; refused to a token limited to some domains or mailboxes (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
+- **get_dedicated_ip_addon**: The add-on subscription, the account's IPs by source and purchases still waiting for their IP (`billing:read`)
+- **get_dedicated_ip_pricing**: Price tiers, eligibility, allowance, how many more IPs the account can add and a monthly quote (`billing:read`)
+
 ### Tickets (ops token)
 - **list_tickets** — List support tickets with optional status/category filters
 - **get_ticket** — Get ticket details
@@ -404,6 +413,7 @@ For an agent buying without a human in the loop. These need the `billing:autopay
 - **agent_subscribe_mail_plan**: Start a `pro` or `agency` mail plan, monthly or yearly, with a Stripe PaymentMethod (`pm_...`) at full price; call `agent_reissue_key` afterwards
 - **agent_subscribe_drive_addon**: Start a Drive storage add-on with a Stripe PaymentMethod; no mail plan needed, and `size_gb` must be a published step
 - **agent_subscribe_white_label**: Start a White Label subscription with a Stripe PaymentMethod; no mail plan needed
+- **agent_subscribe_dedicated_ip**: Buy the account's first paid dedicated sending IP, one IP, with a Stripe PaymentMethod at full price; it starts the add-on and needs a paid plan that sends through managed SMTP and a first payment. An account that already has the add-on gets `already_subscribed`: more IPs are added from the plans page. Answers `not_found` while dedicated IPs are not available
 - **agent_reissue_key**: Exchange a key issued through agent signup for one scoped to the plan the account now holds; the new key is returned once and the old one is revoked at once
 
 ### Message Token Management (ops token)

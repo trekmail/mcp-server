@@ -124,6 +124,21 @@ describe("TrekMailClient", () => {
     expect(parsed.searchParams.get("per_page")).toBe("10");
   });
 
+  it("posts the agent dedicated IP purchase with the credential as its header", async () => {
+    mockFetchResponse(mockFetch, { status: 200, body: { status: "subscribed", product: "dedicated_ip", quantity: 1 } });
+    await client.agentSubscribeDedicatedIp('Payment credential="abc"');
+    const { url, init } = getLastFetchCall(mockFetch);
+    expect(new URL(url).pathname).toBe("/api/v1/agent/dedicated-ip");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({});
+    expect(getLastFetchHeaders(mockFetch)["Payment-Authorization"]).toBe('Payment credential="abc"');
+
+    // The first call carries no credential: it is how the 402 learns the amount.
+    mockFetchResponse(mockFetch, { status: 200, body: { status: "subscribed", product: "dedicated_ip", quantity: 1 } });
+    await client.agentSubscribeDedicatedIp();
+    expect(getLastFetchHeaders(mockFetch)["Payment-Authorization"]).toBeUndefined();
+  });
+
   it("builds correct URL for domain show", async () => {
     await client.getDomain(42);
     const { url } = getLastFetchCall(mockFetch);

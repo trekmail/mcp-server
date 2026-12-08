@@ -67,10 +67,13 @@ const NAMES_BY_TOOLSET: Readonly<Record<Toolset, readonly string[]>> = {
     "get_sending_limits",
     "get_billing_status",
     "list_invoices",
+    "get_dedicated_ip_addon",
+    "get_dedicated_ip_pricing",
     "agent_buy_verifier_credits",
     "agent_subscribe_mail_plan",
     "agent_subscribe_drive_addon",
     "agent_subscribe_white_label",
+    "agent_subscribe_dedicated_ip",
     "agent_reissue_key",
   ],
 
@@ -336,6 +339,10 @@ const NAMES_BY_TOOLSET: Readonly<Record<Toolset, readonly string[]>> = {
     "delete_domain_smtp_profile",
     "test_domain_smtp",
     "get_domain_smtp_test_status",
+    "list_sending_ips",
+    "get_domain_sending_ip",
+    "set_domain_sending_ip",
+    "set_account_sending_ip_default",
     "get_spam_metrics",
     "get_spam_summary",
     "get_domain_deliverability",
@@ -432,7 +439,9 @@ const POLICY_RULES: readonly PolicyRule[] = [
   rule("private-notes:settings:read", "read", ["get_private_note_settings"]),
   rule("private-notes:settings:write", "write", ["update_private_note_settings"]),
   rule("account:read", "read", ["whoami", "get_account", "get_sending_limits"]),
-  rule("billing:read", "read", ["get_billing_status", "list_invoices"]),
+  rule("billing:read", "read", [
+    "get_billing_status", "list_invoices", "get_dedicated_ip_addon", "get_dedicated_ip_pricing",
+  ]),
 
   // Spending is its own capability, deliberately not billing:read. A connector
   // allowed to SEE the bill must not be able to add to it, and an owner who
@@ -445,6 +454,7 @@ const POLICY_RULES: readonly PolicyRule[] = [
     "agent_subscribe_mail_plan",
     "agent_subscribe_drive_addon",
     "agent_subscribe_white_label",
+    "agent_subscribe_dedicated_ip",
     "agent_reissue_key",
   ]),
 
@@ -591,11 +601,12 @@ const POLICY_RULES: readonly PolicyRule[] = [
   rule("smtp:read", "read", [
     "get_smtp_config", "get_smtp_test_status", "get_domain_smtp",
     "get_account_smtp_default", "list_domain_smtp_profiles", "get_domain_smtp_test_status",
-    "get_domain_smtp_profile_usage",
+    "get_domain_smtp_profile_usage", "list_sending_ips", "get_domain_sending_ip",
   ]),
   rule("smtp:write", "write", [
     "update_smtp_config", "test_smtp", "set_domain_smtp", "set_account_smtp_default",
     "create_domain_smtp_profile", "update_domain_smtp_profile", "test_domain_smtp",
+    "set_domain_sending_ip", "set_account_sending_ip_default",
   ]),
   rule("smtp:write", "destructive", ["delete_smtp_connection", "delete_domain_smtp_profile"]),
   rule("domains:read", "read", [
@@ -706,6 +717,11 @@ const UNGATED_MUTATIONS = new Set([
  *                        for a domain-confined member or key (plan D12). Reading
  *                        stays open: list_client_limits shows a confined
  *                        reader the limits on its own domains.
+ *   set_account_sending_ip_default
+ *                        Api\V1\SendingIpController::updateDefault:
+ *                        token_resource_constrained for a domain- or mailbox-
+ *                        confined caller (every domain on "inherit" follows
+ *                        the account default, those it cannot reach too).
  *   drive_folder_stop_sharing
  *                        Api\V1\Drive\FolderController::stopSharing: 403
  *                        shared_folder_stop_sharing_admin_only for a caller
@@ -720,8 +736,10 @@ const UNGATED_MUTATIONS = new Set([
  * (the mailbox's own top-level folders), drive_folder_create (inside a shared
  * folder, or a new shared one), drive_upload_initiate (into a shared folder).
  */
-const REQUIRES_ALL_DOMAINS = new Set(["update_account", "set_client_limit", "remove_client_limit"]);
-const REQUIRES_ALL_MAILBOXES = new Set(["update_account", "drive_folder_stop_sharing"]);
+const REQUIRES_ALL_DOMAINS = new Set([
+  "update_account", "set_client_limit", "remove_client_limit", "set_account_sending_ip_default",
+]);
+const REQUIRES_ALL_MAILBOXES = new Set(["update_account", "drive_folder_stop_sharing", "set_account_sending_ip_default"]);
 
 function safetyGateFor(name: string, access: ToolAccess): ToolSafetyGate | undefined {
   if (SENDING_GATED.has(name)) return "sending";
@@ -769,7 +787,7 @@ for (const name of [...REQUIRES_ALL_DOMAINS, ...REQUIRES_ALL_MAILBOXES]) {
 export const TOOL_CATALOG: readonly ToolCatalogEntry[] = Object.freeze(entries);
 
 /** Bump whenever grouping/capability/safety semantics change. */
-export const TOOL_CATALOG_VERSION = "2026-11-25.1";
+export const TOOL_CATALOG_VERSION = "2026-12-08.1";
 
 function fnv1a(value: string): string {
   let hash = 0x811c9dc5;

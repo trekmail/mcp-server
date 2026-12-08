@@ -441,6 +441,13 @@ export class TrekMailClient {
     });
   }
 
+  async agentSubscribeDedicatedIp(credential?: string): Promise<unknown> {
+    return this.request("POST", "agent/dedicated-ip", {
+      body: {},
+      headers: credential ? { "Payment-Authorization": credential } : undefined,
+    });
+  }
+
   async agentReissueKey(): Promise<unknown> {
     const response = await this.request("POST", "agent/key/reissue", { body: {} });
     if (response !== null && typeof response === "object"
@@ -1475,6 +1482,39 @@ export class TrekMailClient {
 
   async getDomainSmtpTestStatus(domainId: number, jobId: string): Promise<unknown> {
     return this.request("GET", `domains/${domainId}/smtp:test-status/${jobId}`);
+  }
+
+  // --- Dedicated sending IPs ---
+
+  async listSendingIps(): Promise<unknown> {
+    return this.request("GET", "sending-ips");
+  }
+
+  async setAccountSendingIpDefault(
+    body: { ip_id: number | null },
+    idempotencyKey: string,
+  ): Promise<unknown> {
+    return this.request("PUT", "sending-ips/default", { body, idempotencyKey });
+  }
+
+  async getDomainSendingIp(domainId: number): Promise<unknown> {
+    return this.request("GET", `domains/${domainId}/sending-ip`);
+  }
+
+  async setDomainSendingIp(
+    domainId: number,
+    body: { mode: string; ip_id?: number },
+    idempotencyKey: string,
+  ): Promise<unknown> {
+    return this.request("PUT", `domains/${domainId}/sending-ip`, { body, idempotencyKey });
+  }
+
+  async getDedicatedIpAddon(): Promise<unknown> {
+    return this.request("GET", "dedicated-ip/addon");
+  }
+
+  async getDedicatedIpPricing(quantity?: number): Promise<unknown> {
+    return this.request("GET", "dedicated-ip/addon/pricing", { query: { quantity } });
   }
 
   // --- Messages ---

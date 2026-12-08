@@ -18,7 +18,8 @@ import { callApi } from "./util.js";
  *   - credits          → a shared payment token (spt_...). Single use: it is
  *                        consumed by its first charge, and a partial charge
  *                        burns the remainder.
- *   - plan / drive / WL → a Stripe PaymentMethod (pm_...). A shared payment
+ *   - plan / drive / WL / dedicated IP
+ *                      → a Stripe PaymentMethod (pm_...). A shared payment
  *                        token cannot back a subscription at all.
  *
  * These existed only as REST endpoints until now, which meant an agent
@@ -117,6 +118,27 @@ export function registerMachinePaymentTools(
     },
     async ({ period, credential: cred }) => {
       return callApi(() => client.agentSubscribeWhiteLabel(period, cred));
+    },
+  );
+
+  server.registerTool(
+    "agent_subscribe_dedicated_ip",
+    {
+      title: "Buy a Dedicated Sending IP (agent, no human)",
+      description:
+        "Buy the account's first paid dedicated sending IP, one IP, with a Stripe PaymentMethod: it " +
+        "starts the dedicated IP add-on, a monthly subscription at full price. Needs a paid plan that " +
+        "sends through managed SMTP and a first payment. An IP included with White Label does not stop " +
+        "it, but an account that already has the add-on gets already_subscribed: more IPs are added from " +
+        "the plans page. A card that asks for 3-D Secure is refused and not charged. Check " +
+        "get_dedicated_ip_pricing first. A not_found error means dedicated IPs are not available on this " +
+        "platform.",
+      inputSchema: {
+        credential,
+      },
+    },
+    async ({ credential: cred }) => {
+      return callApi(() => client.agentSubscribeDedicatedIp(cred));
     },
   );
 

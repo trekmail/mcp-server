@@ -8,7 +8,7 @@ import lockMetadata from "../package-lock.json" with { type: "json" };
 import { PACKAGE_VERSION } from "../src/config.js";
 
 describe("stdio release metadata", () => {
-  it("advertises the installed package version and all 285 tools", async () => {
+  it("advertises the installed package version and all 296 tools", async () => {
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [
@@ -30,14 +30,14 @@ describe("stdio release metadata", () => {
     try {
       await client.connect(transport);
       expect(client.getServerVersion()?.version).toBe(packageMetadata.version);
-      expect((await client.listTools()).tools).toHaveLength(289);
+      expect((await client.listTools()).tools).toHaveLength(296);
     } finally {
       await client.close();
     }
   }, 15000);
 
   /**
-   * A release bumps the version in four places (1.19.2: the regex filter operator and the block-list limit; 1.19.1: refusals name the invite
+   * A release bumps the version in four places (1.20.0 added the six dedicated sending IP tools; 1.19.2: the regex filter operator and the block-list limit; 1.19.1: refusals name the invite
    * tools that move things on; 1.19.0 added list_invites, get_invite, resend_invite and cancel_invite). The server advertises config.ts; the
    * lockfile's own entries and the README's release line must say the same.
    */

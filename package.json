@@ -1,8 +1,8 @@
 {
   "name": "@trekmail/mcp-server",
-  "version": "1.19.2",
+  "version": "1.20.0",
   "packageManager": "npm@10.9.8",
-  "description": "Model Context Protocol (MCP) server for TrekMail. Exposes 289 agent tools for email, domains, Drive, White Label and encrypted Private Notes.",
+  "description": "Model Context Protocol (MCP) server for TrekMail. Exposes 296 agent tools for email, domains, Drive, White Label and encrypted Private Notes.",
   "type": "module",
   "private": true,
   "license": "MIT",
