@@ -191,7 +191,7 @@ export function registerMessageToolHandlers(
           .positive()
           .optional()
           .describe(
-            "Send FROM a connected external account (Gmail/Outlook/IMAP) instead of the mailbox. The message goes out through that account's own SMTP and is saved to its Sent folder.",
+            "Send FROM a connected external account (Gmail/Outlook/IMAP) instead of the mailbox. The message goes out through that account's own SMTP and is saved to its Sent folder. An account whose address is on one of this account's own TrekMail domains goes out through that domain instead, and is refused (connected_account_own_domain) when this mailbox may not send as that address.",
           ),
         identity_id: z
           .number()
