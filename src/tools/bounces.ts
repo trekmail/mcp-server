@@ -70,7 +70,7 @@ export function registerBounceTools(
     {
       title: "List Domain Outbound Bounces",
       description:
-        "List recent per-recipient hard/soft bounces for outbound mail sent from a domain. Each result includes the SMTP status code and the receiver's response, so you can diagnose exactly why specific messages failed (mailbox full, policy reject, bad recipient, etc.). RFC1918 IPs are masked in the response field.",
+        "List recent per-recipient hard/soft bounces for outbound mail sent from a domain. Each result includes the SMTP status code and the receiver's response, so you can diagnose exactly why specific messages failed (mailbox full, policy reject, bad recipient, etc.). In the response field, private addresses and any sending address that is not this account's own show as [internal].",
       inputSchema: {
         domain_id: z
           .number()
