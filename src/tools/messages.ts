@@ -858,7 +858,7 @@ export function registerMessageToolHandlers(
     {
       title: "Bulk Message Action",
       description:
-        "Perform an action on up to 50 messages at once, or on every message in the folder that a search matches. Actions: read, unread, star, unstar, delete, move, spam, notspam. The 'destination' parameter is required for 'move'. Or act on every match of a search in one folder: select='matching' with query instead of uids; dry_run=true first to count. Not spam/notspam; at most 2,000 per call (above that nothing changes, narrow by dates).",
+        "Perform an action on up to 50 messages at once, or on every message in the folder that a search matches. Actions: read, unread, star, unstar, delete, move, spam, notspam. delete moves the messages to Trash, as webmail does, and removes them for good only when the folder is Trash itself. The 'destination' parameter is required for 'move'. Or act on every match of a search in one folder: select='matching' with query instead of uids; dry_run=true first to count. Not spam/notspam; at most 2,000 per call (above that nothing changes, narrow by dates).",
       inputSchema: {
         folder: z
           .string()
