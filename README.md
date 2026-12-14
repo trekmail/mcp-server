@@ -2,6 +2,12 @@
 
 A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 296 agent tools. This is a thin adapter — all business logic lives in the TrekMail API; this server handles transport, authentication, retries, and safety gates.
 
+## Glama
+
+[![trekmail/mcp-server MCP server](https://glama.ai/mcp/servers/trekmail/mcp-server/badges/score.svg)](https://glama.ai/mcp/servers/trekmail/mcp-server)
+
+On [Glama](https://glama.ai/mcp/servers/trekmail/mcp-server) you can browse the server's tools, check its quality score and try it online with the [MCP Inspector](https://glama.ai/mcp/inspector).
+
 Current release: package **1.20.0**, catalogue **2026-12-08.1**.
 
 ## Connect in Claude
