@@ -212,6 +212,10 @@ export interface GetMessageParams {
   external_account_id?: number;
 }
 
+export interface GetMessageByIdParams extends GetMessageParams {
+  uid?: number;
+}
+
 export interface ListTicketsParams extends ListParams {
   status?: string;
   category?: string;
@@ -1527,6 +1531,12 @@ export class TrekMailClient {
 
   async getMessage(uid: number, params?: GetMessageParams): Promise<unknown> {
     return this.request("GET", `messages/${uid}`, {
+      query: params ? { ...params } : undefined,
+    });
+  }
+
+  async getMessageById(id: string, params?: GetMessageByIdParams): Promise<unknown> {
+    return this.request("GET", `messages/by-id/${encodeURIComponent(id)}`, {
       query: params ? { ...params } : undefined,
     });
   }

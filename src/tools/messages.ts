@@ -16,7 +16,7 @@ export function registerMessageToolHandlers(
     {
       title: "List Messages",
       description:
-        "List messages in an authorized mailbox IMAP folder, newest first (by date), with cursor-based pagination: while pagination.has_more is true, call again with before_uid = pagination.next_before_uid and before_date = pagination.next_before_date. A search page can come back short or empty while has_more is true — the search continues on the next page, so keep paging before concluding nothing matched. Filter with query (webmail operators). scope=subtree|all searches more folders: needs a filter, returns at most 20 newest matches with their folder, no paging. By default reads the TrekMail mailbox; external_account_id reads a previously connected external provider's IMAP inbox belonging to that mailbox. Requires messages:read scope; does not accept arbitrary server addresses or credentials.",
+        "List messages in an authorized mailbox IMAP folder, newest first (by date), with cursor-based pagination: while pagination.has_more is true, call again with before_uid = pagination.next_before_uid and before_date = pagination.next_before_date. A search page can come back short or empty while has_more is true — the search continues on the next page, so keep paging before concluding nothing matched. Filter with query (webmail operators). scope=subtree|all searches more folders: needs a filter, returns at most 20 newest matches with their folder, no paging. Each message includes id and web_url (both may be null). By default reads the TrekMail mailbox; external_account_id reads a previously connected external provider's IMAP inbox belonging to that mailbox. Requires messages:read scope; does not accept arbitrary server addresses or credentials.",
       inputSchema: {
         folder: z
           .string()
@@ -84,18 +84,24 @@ export function registerMessageToolHandlers(
     {
       title: "Read Message",
       description:
-        "Read one message by IMAP UID, including full body and attachment metadata, from the authorized TrekMail mailbox or, with external_account_id, its previously connected external provider's IMAP inbox. Only sources belonging to the authorized mailbox are accessible. Requires messages:read scope; does not accept arbitrary server addresses or credentials.",
+        "Read one message by id or IMAP UID, including full body and attachment metadata, from the authorized TrekMail mailbox or, with external_account_id, its previously connected external provider's IMAP inbox. The id from list_messages stays the same when the message moves to another folder; web_url is a link a person can open in webmail. Only sources belonging to the authorized mailbox are accessible. Requires messages:read scope; does not accept arbitrary server addresses or credentials.",
       inputSchema: {
+        id: z
+          .string()
+          .regex(/^m1_[A-Za-z0-9_-]{24}$/)
+          .optional()
+          .describe("Message id from list_messages (preferred)"),
         uid: z
           .number()
           .int()
           .positive()
-          .describe("IMAP UID of the message"),
+          .optional()
+          .describe("Message UID in the folder. Required without id; with id and folder, where it was last seen"),
         folder: z
           .string()
           .max(255)
           .optional()
-          .describe("IMAP folder path (default: INBOX)"),
+          .describe("With id, the last known folder. With uid alone, the folder to read (default INBOX)"),
         external_account_id: z
           .number()
           .int()
@@ -104,7 +110,17 @@ export function registerMessageToolHandlers(
           .describe("Read from a connected external account instead of the mailbox"),
       },
     },
-    async ({ uid, folder, external_account_id }) => {
+    async ({ id, uid, folder, external_account_id }) => {
+      if (id !== undefined) {
+        return callApi(() => client.getMessageById(id, { folder, uid, external_account_id }));
+      }
+      if (uid === undefined) {
+        // Hosted directory profiles discard unstructured error text.
+        return errorResult(JSON.stringify({
+          error: "missing_message_identifier",
+          message: "Send id (preferred) or uid to read a message.",
+        }));
+      }
       return callApi(() => client.getMessage(uid, { folder, external_account_id }));
     },
   );

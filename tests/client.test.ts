@@ -114,6 +114,17 @@ describe("TrekMailClient", () => {
     );
   });
 
+  it("getMessageById encodes the id as one path segment and sends the last known location", async () => {
+    const messages = new TrekMailClient({ ...config, token: "tm_msg_test" });
+    await messages.getMessageById("m1_a/b?c", { folder: "Projects/A & B", uid: 42 });
+    const { url, init } = getLastFetchCall(mockFetch);
+    const parsed = new URL(url);
+    expect(init.method).toBe("GET");
+    expect(parsed.pathname).toBe("/api/v1/messages/by-id/m1_a%2Fb%3Fc");
+    expect(Object.fromEntries(parsed.searchParams)).toEqual({ folder: "Projects/A & B", uid: "42" });
+    expect(getLastFetchHeaders(mockFetch).Authorization).toBe("Bearer tm_msg_test");
+  });
+
   it("builds correct URL for list endpoints with query params", async () => {
     await client.listDomains({ status: "active", page: 2, per_page: 10 });
     const { url } = getLastFetchCall(mockFetch);

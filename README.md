@@ -8,7 +8,7 @@ A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 296 ag
 
 On [Glama](https://glama.ai/mcp/servers/trekmail/mcp-server) you can browse the server's tools, check its quality score and try it online with the [MCP Inspector](https://glama.ai/mcp/inspector).
 
-Current release: package **1.20.0**, catalogue **2026-12-08.1**.
+Current release: package **1.21.0**, catalogue **2026-12-08.1**.
 
 ## Connect in Claude
 
@@ -78,7 +78,7 @@ npm start
 | `TREKMAIL_API_TOKEN` | At least one token | — | Ops token (must start with `tm_live_`) |
 | `TREKMAIL_MESSAGE_TOKEN` | At least one token | — | Message token (must start with `tm_msg_`) |
 | `TREKMAIL_TIMEOUT_MS` | No | `30000` | Request timeout in milliseconds |
-| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.20.0` | User-Agent header |
+| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.21.0` | User-Agent header |
 | `TREKMAIL_ALLOW_DESTRUCTIVE` | No | `false` | Enable high-impact changes (White Label access/branding, mailbox storage sizes and client storage limits, delete intents, domain deletion, forwarding, password changes, SMTP, sending IPs, credential revocation, Drive trash/purge, and message deletion) |
 | `TREKMAIL_ALLOW_SENDING` | No | `false` | Enable external sends, including `send_message` and White Label invitations |
 | `TREKMAIL_ALLOW_MIGRATION` | No | `false` | Enable migration write tools (`start_migration`, `retry_migration`, `delete_migration`, `delete_bulk_migration`, `update_bulk_migration_job_password`, `test_migration_connection`) |
@@ -280,7 +280,7 @@ Shared mailboxes never authenticate directly. Call **get_mail_client_setup** wit
 > `external_account_id` — move to the provider's Junk folder instead.
 
 - **list_messages** — List messages in a mailbox folder with cursor pagination (optional `external_account_id`); `query` takes the webmail search operators, `scope` searches subfolders or every folder (at most 20 newest matches, no pagination)
-- **read_message** — Get a single message by IMAP UID with full body (optional `external_account_id`)
+- **read_message** — Read the full message using the `id` from `list_messages`. The `id` stays the same when a message moves to another folder. You can include the last known `folder` and `uid` as hints. If `id` is null, use `uid` and `folder` (default `INBOX`). For connected external accounts, add `external_account_id`. When available, `web_url` opens the message in webmail.
 - **send_message**: Send an email from the mailbox: or, with `external_account_id`, from a connected account via its own SMTP, or, with `shared_mailbox_id`, as a shared team mailbox where the acting member has both Read and Send as (dual safety gates, validates total recipients ≤ 10, requires body). The mailbox's Default CC/BCC apply exactly as they do in the web app; pass `apply_default_recipients: false` to skip them for one message. Delegated team identities for send-only members are excluded; use webmail or a mail app for those addresses. Returns once the message is accepted, not sent: confirm with `get_message_delivery`. A used-up sending allowance fails at once with `sending_limit_exceeded`, naming the allowance and when it renews (`resets_at`); it is never worth retrying before then
 - **get_message_delivery** — What happened to a message `send_message` accepted (pending, sending, sent, failed, delivery_uncertain), looked up by the `request_id` it returned; a message refused by a sending allowance reports which one and when it renews. Works with any message token for the same mailbox, not only the one that sent the message, so a later hosted session or a renewed token can check an earlier send; an unknown `request_id` is a 404
 - **get_mailbox_sending_limits** — How many more recipients this mailbox can send to today (`remaining_today`), the most recipients one message may have, when the allowance renews, and the API's own caps for this token. While the lowest allowance is the account-wide total, `limit_today` is `null` and so is `remaining_today` until that total is spent (then `0`); an ops token reads the total with `get_sending_limits`

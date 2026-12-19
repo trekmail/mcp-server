@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { TOOLSETS, type Toolset } from "./tool-catalog.js";
 
-export const PACKAGE_VERSION = "1.20.0";
+export const PACKAGE_VERSION = "1.21.0";
 
 const toolsetSchema = z
   .string()

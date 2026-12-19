@@ -3,7 +3,10 @@ import { TrekMailClient, type ClientConfig } from "../../src/client.js";
 import type { Config } from "../../src/config.js";
 import { createMockFetch, getLastFetchCall, getLastFetchHeaders, mockFetchResponse } from "../helpers/mock-fetch.js";
 import { callApi, errorResult } from "../../src/tools/util.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { registerMessageToolHandlers } from "../../src/tools/messages.js";
 
 describe("message tools", () => {
@@ -116,6 +119,81 @@ describe("message tools", () => {
     await client.getMessage(1);
     const headers = getLastFetchHeaders(mockFetch);
     expect(headers.Authorization).toBe(`Bearer ${msgToken}`);
+  });
+
+  describe("read_message", () => {
+    const id = "m1_aUVa-AAAAdHVLvnuLhPGJ1U6";
+
+    async function read(args: Record<string, unknown>) {
+      const server = new McpServer({ name: "test", version: "1" });
+      registerMessageToolHandlers(server, client, baseConfig);
+      const agent = new Client({ name: "test", version: "1" });
+      const [agentTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      await agent.connect(agentTransport);
+      try {
+        const result = await agent.callTool({ name: "read_message", arguments: args });
+        return CallToolResultSchema.parse(result);
+      } finally {
+        await agent.close();
+        await server.close();
+      }
+    }
+
+    it("reads by id alone and returns the current location and webmail link", async () => {
+      const web_url = `https://trekmail.test/webmail/m/${id}?mailbox=me%40example.test&folder=Archive&uid=81`;
+      const message = { uid: 81, id, web_url, folder: "Archive" };
+      mockFetchResponse(mockFetch, { body: message });
+      const result = await read({ id });
+      expect(getLastFetchCall(mockFetch).url).toBe(`https://trekmail.test/api/v1/messages/by-id/${id}`);
+      const [block] = result.content;
+      expect(block.type === "text" && JSON.parse(block.text)).toEqual(message);
+    });
+
+    it("keeps the uid-only route without adding a folder", async () => {
+      await read({ uid: 42 });
+      expect(getLastFetchCall(mockFetch).url).toBe("https://trekmail.test/api/v1/messages/42");
+    });
+
+    it("uses the uid route unchanged for a connected account", async () => {
+      await read({ uid: 42, folder: "Sent", external_account_id: 7 });
+      const url = new URL(getLastFetchCall(mockFetch).url);
+      expect(url.pathname).toBe("/api/v1/messages/42");
+      expect(Object.fromEntries(url.searchParams)).toEqual({ folder: "Sent", external_account_id: "7" });
+    });
+
+    it("prefers id and sends folder and uid as hints", async () => {
+      await read({ id, uid: 42, folder: "INBOX" });
+      const url = new URL(getLastFetchCall(mockFetch).url);
+      expect(url.pathname).toBe(`/api/v1/messages/by-id/${id}`);
+      expect(Object.fromEntries(url.searchParams)).toEqual({ folder: "INBOX", uid: "42" });
+    });
+
+    it("asks for id or uid before making a request when both are missing", async () => {
+      const result = await read({ folder: "INBOX" });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("id (preferred) or uid");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it.each(["m1_", "m1_a/b", "m2_abc", "m1t_RmlsZS4x", "m1_" + "a".repeat(23), "m1_" + "a".repeat(25)])("rejects invalid id case %# even with a uid", async (invalid) => {
+      expect((await read({ id: invalid, uid: 1 })).isError).toBe(true);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it("reads by id from a connected account and reports a miss without falling back to uid", async () => {
+      mockFetchResponse(mockFetch, { status: 200, body: { uid: 42, id, folder: "INBOX" } });
+      expect((await read({ id, external_account_id: 7, uid: 42 })).isError).toBeFalsy();
+      const url = new URL(getLastFetchCall(mockFetch).url);
+      expect(url.pathname).toBe(`/api/v1/messages/by-id/${id}`);
+      expect(url.searchParams.get("external_account_id")).toBe("7");
+
+      mockFetchResponse(mockFetch, { status: 404, body: { error: { code: "message_not_found", message: "Message not found." } } });
+      const miss = await read({ id, external_account_id: 7, uid: 42 });
+      expect(miss.isError).toBe(true);
+      expect(JSON.stringify(miss.content)).toContain("message_not_found");
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
   });
 
   // --- send_message ---
