@@ -9,8 +9,7 @@ import { callApi, errorResult } from "./util.js";
  * docs/plans/MAIL-APP-PASSWORDS-PLAN-2026-10-01.md §5.10-5.11).
  *
  * An app password is a separate password a mail app (IMAP, SMTP, ManageSieve,
- * CalDAV/CardDAV) signs in with; it never opens TrekMail webmail (classic
- * webmail, /webmail-old/, is an ordinary IMAP client and does take it). The secret is
+ * CalDAV/CardDAV) signs in with; it never opens TrekMail webmail. The secret is
  * returned exactly once, under data.password, by create and rotate. The API's
  * idempotency layer strips it from what it stores, so a replayed call comes
  * back without it (and with `_idempotency_replay_warning`): the way to get a
@@ -48,7 +47,7 @@ export function registerMailboxAppPasswordTools(
     {
       title: "List Mailbox App Passwords",
       description:
-        "List a mailbox's app passwords: the separate passwords mail apps (IMAP, SMTP, ManageSieve, CalDAV/CardDAV) sign in with. Returns client_auth_mode, the per-mailbox limit, active_count, and per row id, name, created_at, created_via, last_used_at, last_used_ip, last_used_protocol, revoked_at, revoked_reason and active. Secrets are never returned. client_auth_mode 'app_password_only' means mail apps must use an app password; 'password_or_app_password' means the mailbox password works in them too. TrekMail webmail always takes the mailbox password; classic webmail (/webmail-old/) is a mail app here, so on an app_password_only mailbox it takes an app password. A not_found error for a mailbox that exists means app passwords are not available on this platform yet.",
+        "List a mailbox's app passwords: the separate passwords mail apps (IMAP, SMTP, ManageSieve, CalDAV/CardDAV) sign in with. Returns client_auth_mode, the per-mailbox limit, active_count, and per row id, name, created_at, created_via, last_used_at, last_used_ip, last_used_protocol, revoked_at, revoked_reason and active. Secrets are never returned. client_auth_mode 'app_password_only' means mail apps must use an app password; 'password_or_app_password' means the mailbox password works in them too. TrekMail webmail always takes the mailbox password. A not_found error for a mailbox that exists means app passwords are not available on this platform yet.",
       inputSchema: {
         mailbox_id: z
           .number()
@@ -66,7 +65,7 @@ export function registerMailboxAppPasswordTools(
     {
       title: "Create Mailbox App Password",
       description:
-        `Create an app password for one mail app or device on a mailbox: 16 lowercase letters, returned once under data.password (show it to the user in four groups of four, e.g. 'abcd efgh ijkl mnop'). It works for IMAP, SMTP (ports 465 and 587), ManageSieve and CalDAV/CardDAV, with the mailbox address as the username. It never opens TrekMail webmail, which takes the mailbox password; classic webmail (/webmail-old/) is a mail app here and accepts it. ${ONE_TIME_SECRET_HANDLING} Up to 25 active per mailbox (error app_password_limit_reached: revoke an unused one first). Refused for shared mailboxes and for mailboxes that are paused or whose sign-in is suspended (mailbox_not_eligible). If a reused idempotency_key brings back a response without the password (_idempotency_replay_warning), use rotate_mailbox_app_password on data.id to get a usable secret. Call get_mail_client_setup for the server settings to give with it.`,
+        `Create an app password for one mail app or device on a mailbox: 16 lowercase letters, returned once under data.password (show it to the user in four groups of four, e.g. 'abcd efgh ijkl mnop'). It works for IMAP, SMTP (ports 465 and 587), ManageSieve and CalDAV/CardDAV, with the mailbox address as the username. It never opens TrekMail webmail, which takes the mailbox password. ${ONE_TIME_SECRET_HANDLING} Up to 25 active per mailbox (error app_password_limit_reached: revoke an unused one first). Refused for shared mailboxes and for mailboxes that are paused or whose sign-in is suspended (mailbox_not_eligible). If a reused idempotency_key brings back a response without the password (_idempotency_replay_warning), use rotate_mailbox_app_password on data.id to get a usable secret. Call get_mail_client_setup for the server settings to give with it.`,
       inputSchema: {
         mailbox_id: z
           .number()
@@ -176,7 +175,7 @@ export function registerMailboxAppPasswordTools(
     {
       title: "Set Mailbox Mail-App Sign-In Mode",
       description:
-        "Choose what mail apps (IMAP, SMTP, ManageSieve, CalDAV/CardDAV) may sign in to a mailbox with. 'app_password_only': only app passwords work in mail apps; open mail-app sessions are signed out (apps using an app password reconnect on their own) and an app that tries the mailbox password gets 'Sign-in failed. This mailbox accepts app passwords only'. 'password_or_app_password': the mailbox password works in mail apps again, next to app passwords. TrekMail webmail always signs in with the mailbox password (plus two-factor when it is on) in both modes; classic webmail (/webmail-old/) is a mail app here, so on an app_password_only mailbox it needs an app password too. Before tightening, create an app password for each device the user still syncs (create_mailbox_app_password), or those devices stop. Refused for shared mailboxes, and platform system mailboxes cannot be made app_password_only. Setting the current mode again changes nothing. Choose exactly ONE of mailbox_id, mailbox_ids, domain_id or all. Bulk selection is limited to 1000 matched mailboxes and narrowed to the token's allowed domains/mailboxes. Shared, trashed or deleting mailboxes, and system mailboxes when tightening, are skipped and counted; paused or sign-in-suspended mailboxes are updated. The bulk response has data.client_auth_mode, matched, updated and skipped. Returns 404 while app passwords are disabled; member tokens also need mailboxes:password:set.",
+        "Choose what mail apps (IMAP, SMTP, ManageSieve, CalDAV/CardDAV) may sign in to a mailbox with. 'app_password_only': only app passwords work in mail apps; open mail-app sessions are signed out (apps using an app password reconnect on their own) and an app that tries the mailbox password gets 'Sign-in failed. This mailbox accepts app passwords only'. 'password_or_app_password': the mailbox password works in mail apps again, next to app passwords. TrekMail webmail always signs in with the mailbox password (plus two-factor when it is on) in both modes. Before tightening, create an app password for each device the user still syncs (create_mailbox_app_password), or those devices stop. Refused for shared mailboxes, and platform system mailboxes cannot be made app_password_only. Setting the current mode again changes nothing. Choose exactly ONE of mailbox_id, mailbox_ids, domain_id or all. Bulk selection is limited to 1000 matched mailboxes and narrowed to the token's allowed domains/mailboxes. Shared, trashed or deleting mailboxes, and system mailboxes when tightening, are skipped and counted; paused or sign-in-suspended mailboxes are updated. The bulk response has data.client_auth_mode, matched, updated and skipped. Returns 404 while app passwords are disabled; member tokens also need mailboxes:password:set.",
       inputSchema: {
         mailbox_id: z
           .number()

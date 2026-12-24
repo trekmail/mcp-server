@@ -377,11 +377,7 @@ describe("existing mailbox tools and app passwords", () => {
     }
   });
 
-  it("does not tell the agent that every webmail ignores the mode (decision D3)", () => {
-    // Classic webmail (Roundcube) signs in over IMAP like any mail app, so on
-    // an app_password_only mailbox it takes an app password. A text that says
-    // only "webmail always takes the mailbox password" would have the agent
-    // tell a classic-webmail user that tightening changes nothing for them.
+  it("does not mention classic webmail, which closed on 2026-12-23", () => {
     const { tools } = harness(true);
     for (const name of [
       "get_mailbox",
@@ -391,8 +387,8 @@ describe("existing mailbox tools and app passwords", () => {
       "create_mailbox_generated_password",
     ]) {
       const description = tools.get(name)!.definition.description;
-      expect(description, name).toContain("classic webmail");
-      expect(description, name).not.toMatch(/(^|[.;:] )Webmail always/);
+      expect(description, name).toContain("TrekMail webmail");
+      expect(description, name).not.toMatch(/classic webmail|webmail-old/i);
     }
   });
 
