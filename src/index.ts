@@ -2,8 +2,10 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { withCallBudget } from "./call-budget.js";
 import { loadConfig, PACKAGE_VERSION } from "./config.js";
 import { TrekMailClient, makeClientConfig } from "./client.js";
+import { TrekMailApiError } from "./errors.js";
 import { registerInfraTools, registerMessageTools } from "./tools/index.js";
 import { withToolFilter } from "./tool-filter.js";
 import { ensureToolListCapability } from "./tool-list-capability.js";
@@ -11,11 +13,6 @@ import type { ToolResourceConstraints } from "./tool-catalog.js";
 
 const config = loadConfig();
 
-const server = new McpServer({
-  name: "TrekMail",
-  version: PACKAGE_VERSION,
-});
-ensureToolListCapability(server);
 // Create clients conditionally based on available tokens
 const opsClient = config.apiToken
   ? new TrekMailClient(makeClientConfig(config, config.apiToken))
@@ -80,22 +77,83 @@ async function discoverCapabilities(
     throw new Error(
       `Cannot discover ${credential} token capabilities while ` +
       `TREKMAIL_SCOPE_AWARE_REGISTRATION=true: ${detail}`,
+      { cause: error },
     );
   }
 }
 
-const [opsCapabilities, messageCapabilities] = await Promise.all([
-  opsClient ? discoverCapabilities(opsClient, "API") : undefined,
-  msgClient ? discoverCapabilities(msgClient, "message") : undefined,
-]);
+/** What is missing, why, and what to do: a refused token needs its owner, a failed check only another try. */
+function missingToolsNotice(variable: string, tools: string, failure: unknown): string {
+  const cause = failure instanceof Error ? failure.cause : undefined;
+  // A 403 page of a proxy or firewall says nothing about the token.
+  const answered = cause instanceof TrekMailApiError && cause.code !== "non_json_response";
+  const refused = answered && (cause.statusCode === 401 || cause.statusCode === 403);
+  const sentences = [cause instanceof Error ? cause.message : String(failure), answered ? cause.hint : undefined]
+    .filter((text): text is string => Boolean(text))
+    .map((text) => `${text.replace(/\.$/, "")}.`)
+    .join(" ");
 
-// Register tools based on which tokens are available
-if (opsClient) {
+  return refused
+    ? `${variable} was refused: ${sentences} The ${tools} tools are not loaded. Fix this or replace the token, then restart the TrekMail MCP server.`
+    : `${variable} could not be checked: ${sentences} The ${tools} tools are not loaded. The token itself may be fine: restart the TrekMail MCP server to try again.`;
+}
+
+/**
+ * The MCP host gets no answer from us until both checks are over, and some
+ * wait only 10 s. So once one token works, the other's check, silent or told
+ * to wait, may not hold back its tools: it gets until this long after the
+ * start, and in any case a moment after the first. While no token works there
+ * is nothing to start with, and both checks go on.
+ */
+const SECOND_TOKEN_MS = 7_000;
+const AFTER_FIRST_TOKEN_MS = 2_000;
+
+async function secondTokenLate(checks: Promise<unknown>[]): Promise<never> {
+  const startedAt = performance.now();
+  await Promise.any(checks);
+  const waitMs = Math.max(AFTER_FIRST_TOKEN_MS, startedAt + SECOND_TOKEN_MS - performance.now());
+  await new Promise((resolve) => setTimeout(resolve, waitMs).unref());
+  const waited = Math.round(performance.now() - startedAt);
+  throw new Error("The second token's check took too long", {
+    cause: new Error(`The check was not over after ${waited}ms, and the other token works`),
+  });
+}
+
+const [opsDiscovery, messageDiscovery] = await withCallBudget(() => {
+  const ops = opsClient ? discoverCapabilities(opsClient, "API") : undefined;
+  const messages = msgClient ? discoverCapabilities(msgClient, "message") : undefined;
+  if (!ops || !messages) return Promise.allSettled([ops, messages]);
+  const late = secondTokenLate([ops, messages]);
+  return Promise.allSettled([Promise.race([ops, late]), Promise.race([messages, late])]);
+});
+
+// One token that does not work must not take away the other one's tools.
+const loadOps = opsClient !== null && opsDiscovery.status === "fulfilled";
+const loadMessages = msgClient !== null && messageDiscovery.status === "fulfilled";
+if (!loadOps && !loadMessages) {
+  const failures = [opsDiscovery, messageDiscovery].flatMap((result) => result.status === "rejected" ? [result.reason as Error] : []);
+  throw failures.length === 1 ? failures[0] : new Error(failures.map((failure) => failure.message).join("\n"));
+}
+const notices = [
+  ...(opsDiscovery.status === "rejected" ? [missingToolsNotice("TREKMAIL_API_TOKEN", "account", opsDiscovery.reason)] : []),
+  ...(messageDiscovery.status === "rejected" ? [missingToolsNotice("TREKMAIL_MESSAGE_TOKEN", "message", messageDiscovery.reason)] : []),
+];
+for (const notice of notices) console.error(`WARNING: ${notice}`);
+
+// The host shows the agent the instructions, not our log.
+const server = new McpServer(
+  { name: "TrekMail", version: PACKAGE_VERSION },
+  notices.length > 0 ? { instructions: notices.join("\n") } : undefined,
+);
+ensureToolListCapability(server);
+
+// Register tools based on which tokens work
+if (loadOps) {
   registerInfraTools(withToolFilter(server, {
     transport: "stdio",
     toolsets: config.toolsets,
-    capabilities: opsCapabilities?.scopes,
-    constraints: opsCapabilities?.constraints,
+    capabilities: opsDiscovery.value?.scopes,
+    constraints: opsDiscovery.value?.constraints,
     readOnly: config.readOnly,
     safety: {
       destructive: config.allowDestructive,
@@ -104,12 +162,12 @@ if (opsClient) {
     },
   }), opsClient, config);
 }
-if (msgClient) {
+if (loadMessages) {
   registerMessageTools(withToolFilter(server, {
     transport: "stdio",
     toolsets: config.toolsets,
-    capabilities: messageCapabilities?.scopes,
-    constraints: messageCapabilities?.constraints,
+    capabilities: messageDiscovery.value?.scopes,
+    constraints: messageDiscovery.value?.constraints,
     readOnly: config.readOnly,
     safety: {
       destructive: config.allowDestructive,
@@ -123,7 +181,7 @@ const transport = new StdioServerTransport();
 await server.connect(transport);
 
 const toolSets = [
-  opsClient && "infra",
-  msgClient && "messages",
+  loadOps && "infra",
+  loadMessages && "messages",
 ].filter(Boolean);
 console.error(`TrekMail MCP Server running on stdio (tools: ${toolSets.join(", ")})`);

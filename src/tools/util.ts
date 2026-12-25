@@ -1,4 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { withCallBudget } from "../call-budget.js";
 import { TrekMailApiError, TrekMailClientError } from "../errors.js";
 
 /**
@@ -132,7 +133,7 @@ function isPrivateIPv4(host: string): boolean {
 
 export async function callApi(fn: () => Promise<unknown>): Promise<CallToolResult> {
   try {
-    const result = await fn();
+    const result = await withCallBudget(fn);
     return {
       content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
     };

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TrekMailClient } from "../../src/client.js";
 import { idempotencyKey } from "../../src/idempotency.js";
@@ -85,9 +86,11 @@ describe("create_message_token scope-aware gate", () => {
   function buildHarness(config: Partial<Config>) {
     const server = new McpServer({ name: "t", version: "0.0.0" });
     const handlers = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+    const inputs = new Map<string, z.ZodRawShape>();
     const original = server.registerTool.bind(server);
     server.registerTool = ((name: string, def: unknown, handler: any) => {
       handlers.set(name, handler);
+      inputs.set(name, (def as { inputSchema: z.ZodRawShape }).inputSchema);
       return original(name, def as any, handler);
     }) as typeof server.registerTool;
 
@@ -118,8 +121,16 @@ describe("create_message_token scope-aware gate", () => {
     } as Config;
 
     registerMessageTokenTools(server, stubClient, cfg);
-    return { handlers, stubClient };
+    return { handlers, inputs, stubClient };
   }
+
+  it("offers every lifetime of the API: a browser-authorized connection may only use the short ones", () => {
+    const input = z.object(buildHarness({}).inputs.get("create_message_token")!);
+    for (const expires_in of [undefined, "1h", "2h", "4h", "8h", "7d", "30d", "90d", "never"]) {
+      expect(input.safeParse({ mailbox_id: 1, name: "n", scopes: ["messages:read"], expires_in }).success, String(expires_in)).toBe(true);
+    }
+    expect(input.safeParse({ mailbox_id: 1, name: "n", scopes: ["messages:read"], expires_in: "3h" }).success).toBe(false);
+  });
 
   it("read-only scope is permitted even with all flags off", async () => {
     const { handlers, stubClient } = buildHarness({});

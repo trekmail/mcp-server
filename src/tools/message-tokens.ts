@@ -34,9 +34,9 @@ export function registerMessageTokenTools(
             "Scopes to grant: messages:read (list/get), messages:write (flags/move/delete), messages:send (send emails)",
           ),
         expires_in: z
-          .enum(["7d", "30d", "90d", "never"])
+          .enum(["1h", "2h", "4h", "8h", "7d", "30d", "90d", "never"])
           .optional()
-          .describe("Token expiration period (default: never)"),
+          .describe("Token expiration period. With an API key any of these, default never. On a connection authorized in the browser (OAuth) at most 8h, default 2h."),
         idempotency_key: z
           .string()
           .optional()

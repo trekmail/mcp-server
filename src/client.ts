@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { callDeadline, MIN_ATTEMPT_MS } from "./call-budget.js";
 import type { Config } from "./config.js";
 import { TrekMailApiError, TrekMailClientError } from "./errors.js";
-import { withRetry } from "./retry.js";
+import { isGatewayPage, isTimeout, isVerdict, leavesResultUnknown, withRetry } from "./retry.js";
 
 export interface ClientConfig {
   baseUrl: string;
@@ -1653,6 +1654,8 @@ export class TrekMailClient {
   async renameFolder(path: string, name: string): Promise<unknown> {
     return this.request("PATCH", `messages/folders/${encodeURIComponent(path)}`, {
       body: { name },
+      // The address is the old name: a repeat would report a renamed folder as not found.
+      idempotent: false,
     });
   }
 
@@ -2572,6 +2575,7 @@ export class TrekMailClient {
       idempotencyKey?: string;
       headers?: Record<string, string>;
       responseType?: "text";
+      idempotent?: boolean;
     } = {},
   ): Promise<unknown> {
     const url = new URL(`/api/v1/${path}`, this.baseUrl);
@@ -2601,15 +2605,24 @@ export class TrekMailClient {
       headers["Idempotency-Key"] = opts.idempotencyKey;
     }
 
-    // GET requests and requests with idempotency keys are safe to retry on timeout
-    const isIdempotent = method === "GET" || method === "HEAD" || !!opts.idempotencyKey;
+    // A PUT, PATCH or DELETE sets or removes a named thing unless its method
+    // here says otherwise; a POST without a key creates or starts something,
+    // and a repeat does it again.
+    const idempotent = opts.idempotent ?? (method !== "POST" || !!opts.idempotencyKey);
+    // After a timeout the first request may still be running. The message API
+    // holds its key longer than any request runs (130 s); the account API lets
+    // go after 30 s, our default timeout, and a repeat would run the change twice.
+    const isRead = method === "GET" || method === "HEAD";
+    const repeatAfterTimeout = isRead || (!!opts.idempotencyKey && path.startsWith("messages/"));
+    const deadline = this.deadlineFor(`${method} ${safePath}`);
+    let timedOutAfterMs = 0;
+    // The first try that may have made the change.
+    let unsure: unknown;
 
     return withRetry(async () => {
       const controller = new AbortController();
-      const timeout = setTimeout(
-        () => controller.abort(),
-        this.timeoutMs,
-      );
+      const limitMs = Math.min(this.timeoutMs, deadline - performance.now());
+      const timeout = setTimeout(() => controller.abort(), limitMs);
 
       try {
         const response = await fetch(url.toString(), {
@@ -2655,16 +2668,12 @@ export class TrekMailClient {
 
         return data;
       } catch (error) {
+        if (!isRead && leavesResultUnknown(error)) unsure ??= error;
         if (error instanceof TrekMailApiError) throw error;
 
-        if (
-          error instanceof DOMException &&
-          error.name === "AbortError"
-        ) {
-          throw new TrekMailClientError(
-            `Request timed out after ${this.timeoutMs}ms: ${method} ${safePath}`,
-            error,
-          );
+        if (isTimeout(error)) {
+          timedOutAfterMs ||= Math.round(limitMs);
+          throw error; // Let retry decide, then reported below
         }
 
         if (error instanceof TypeError) {
@@ -2679,7 +2688,40 @@ export class TrekMailClient {
       } finally {
         clearTimeout(timeout);
       }
-    }, { idempotent: isIdempotent });
+    }, { idempotent, repeatAfterTimeout, deadline }).catch((error: unknown) => {
+      // Our own repeat may meet the first try still at work ("retry in a
+      // moment"). An agent that did so would make the change twice: what it
+      // needs to know is that the first try may have made it.
+      const failure = unsure !== undefined && !isVerdict(error) ? unsure : error;
+      const check = "TrekMail may already have completed it; check before repeating this call.";
+      if (isTimeout(failure)) {
+        throw new TrekMailClientError(
+          `Request timed out after ${timedOutAfterMs}ms: ${method} ${safePath}${isRead ? "" : `. ${check}`}`,
+          failure,
+        );
+      }
+      if (failure !== unsure) throw failure;
+      if (isGatewayPage(failure)) {
+        throw new TrekMailApiError(failure.statusCode, failure.code, `${failure.message.replace(/\.$/, "")}. ${check}`, failure);
+      }
+      throw new TrekMailClientError(
+        `Connection lost before an answer: ${method} ${safePath}. ${check}`,
+        // Not for a note: a cause may quote the address, which opens it.
+        path.startsWith("private-notes/") ? undefined : failure,
+      );
+    });
+  }
+
+  /**
+   * When a request that starts now must be over. A change is not sent into the
+   * last seconds of a call: it would be cut off with its result unknown.
+   */
+  private deadlineFor(request: string): number {
+    const deadline = callDeadline(this.timeoutMs);
+    if (deadline - performance.now() < Math.min(MIN_ATTEMPT_MS, this.timeoutMs)) {
+      throw new TrekMailClientError(`Not sent: ${request}. The earlier steps of this call took too long; try again later.`);
+    }
+    return deadline;
   }
 
   /**
@@ -2698,9 +2740,13 @@ export class TrekMailClient {
       }
     }
 
-    return withRetry(async () => {
+    const deadline = this.deadlineFor(`GET ${path}`);
+    let timedOutAfterMs = 0;
+
+    return withRetry<AppleMailProfileFile>(async () => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+      const limitMs = Math.min(this.timeoutMs, deadline - performance.now());
+      const timeout = setTimeout(() => controller.abort(), limitMs);
 
       try {
         const response = await fetch(url.toString(), {
@@ -2750,19 +2796,16 @@ export class TrekMailClient {
       } catch (error) {
         if (error instanceof TrekMailApiError) throw error;
 
-        if (error instanceof DOMException && error.name === "AbortError") {
-          throw new TrekMailClientError(
-            `Request timed out after ${this.timeoutMs}ms: GET ${path}`,
-            error,
-          );
-        }
-
-        if (error instanceof TypeError) throw error;
+        if (isTimeout(error)) timedOutAfterMs ||= Math.round(limitMs);
+        if (isTimeout(error) || error instanceof TypeError) throw error; // Let retry decide
 
         throw new TrekMailClientError(`Request failed: GET ${path}`, error);
       } finally {
         clearTimeout(timeout);
       }
-    }, { idempotent: true });
+    }, { idempotent: true, repeatAfterTimeout: true, deadline }).catch((error: unknown) => {
+      if (!isTimeout(error)) throw error;
+      throw new TrekMailClientError(`Request timed out after ${timedOutAfterMs}ms: GET ${path}`, error);
+    });
   }
 }

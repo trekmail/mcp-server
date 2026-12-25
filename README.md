@@ -8,7 +8,7 @@ A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 296 ag
 
 On [Glama](https://glama.ai/mcp/servers/trekmail/mcp-server) you can browse the server's tools, check its quality score and try it online with the [MCP Inspector](https://glama.ai/mcp/inspector).
 
-Current release: package **1.21.0**, catalogue **2026-12-08.1**.
+Current release: package **1.21.1**, catalogue **2026-12-08.1**.
 
 ## Connect in Claude
 
@@ -70,6 +70,11 @@ TREKMAIL_MESSAGE_TOKEN=tm_msg_your_token \
 npm start
 ```
 
+At startup the server asks TrekMail what each token may do. If one of two tokens is refused, or its
+check is still unanswered 7 seconds after the start while the other token works, the server starts
+with the other token's tools, and says in its log and in its MCP `instructions` which token is
+missing, why, and what to do. It exits when no token works.
+
 ## Environment Variables
 
 | Variable | Required | Default | Description |
@@ -77,8 +82,8 @@ npm start
 | `TREKMAIL_BASE_URL` | Yes | — | Your TrekMail instance URL |
 | `TREKMAIL_API_TOKEN` | At least one token | — | Ops token (must start with `tm_live_`) |
 | `TREKMAIL_MESSAGE_TOKEN` | At least one token | — | Message token (must start with `tm_msg_`) |
-| `TREKMAIL_TIMEOUT_MS` | No | `30000` | Request timeout in milliseconds |
-| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.21.0` | User-Agent header |
+| `TREKMAIL_TIMEOUT_MS` | No | `30000` | Request timeout in milliseconds. A value above 55000 also makes a whole tool call last that long: let your MCP client wait longer too |
+| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.21.1` | User-Agent header |
 | `TREKMAIL_ALLOW_DESTRUCTIVE` | No | `false` | Enable high-impact changes (White Label access/branding, mailbox storage sizes and client storage limits, delete intents, domain deletion, forwarding, password changes, SMTP, sending IPs, credential revocation, Drive trash/purge, and message deletion) |
 | `TREKMAIL_ALLOW_SENDING` | No | `false` | Enable external sends, including `send_message` and White Label invitations |
 | `TREKMAIL_ALLOW_MIGRATION` | No | `false` | Enable migration write tools (`start_migration`, `retry_migration`, `delete_migration`, `delete_bulk_migration`, `update_bulk_migration_job_password`, `test_migration_connection`) |
@@ -493,6 +498,22 @@ content really does perform the update instead of replaying an old response. Pas
 for example), the API no longer answers the same call with the earlier accepted response, so the
 same message with the same content can be sent again later. A retry of a send that is still
 pending or was delivered still gets the original response.
+
+**What the server repeats by itself.** A call refused with 429 or 503, or one that never reached
+TrekMail, is sent again. After a broken connection only reads, changes that set a value (not
+`rename_folder`) and calls with an idempotency key are; after a timeout, only reads and message
+calls with a key, once; after a 504 the same calls, up to twice. Calls about a single private note
+are never repeated after a failed connection.
+
+**When the result is unknown.** If a change may have reached TrekMail but no answer came back (a
+timeout, a broken connection, or an error page such as 502, 504 or 520 from a server in front of
+TrekMail), the error says that TrekMail may already have completed it: check before repeating the
+call.
+
+**How long a call takes.** An MCP client usually gives up on a tool call after 60 seconds, so a
+call with all its repeats ends within 55. A repeat there is no time left for is not made, and when
+TrekMail asks to wait longer than that (`retry_after`), the agent gets this answer at once.
+`drive_file_upload` is the exception: it takes as long as the file needs.
 
 ## Safety
 
