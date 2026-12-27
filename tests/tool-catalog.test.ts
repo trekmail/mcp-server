@@ -29,17 +29,17 @@ function registeredToolNames(): Set<string> {
 
 describe("tool catalog", () => {
   it("has an explicit version and deterministic parity hash", () => {
-    expect(TOOL_CATALOG_VERSION).toBe("2026-12-08.1");
-    expect(TOOL_CATALOG_HASH).toBe("dcf37798");
+    expect(TOOL_CATALOG_VERSION).toBe("2026-12-27.1");
+    expect(TOOL_CATALOG_HASH).toBe("b11aa0cf");
   });
 
-  it("covers all 296 registered tools exactly once", () => {
+  it("covers all 297 registered tools exactly once", () => {
     const registered = registeredToolNames();
     const catalogued = new Set(TOOL_CATALOG.map((entry) => entry.name));
 
-    expect(registered.size).toBe(296);
-    expect(TOOL_CATALOG).toHaveLength(296);
-    expect(TOOL_CATALOG_BY_NAME.size).toBe(296);
+    expect(registered.size).toBe(297);
+    expect(TOOL_CATALOG).toHaveLength(297);
+    expect(TOOL_CATALOG_BY_NAME.size).toBe(297);
     expect([...registered].filter((name) => !catalogued.has(name))).toEqual([]);
     expect([...catalogued].filter((name) => !registered.has(name))).toEqual([]);
   });
@@ -68,7 +68,8 @@ describe("tool catalog", () => {
     // 21 since get_message_delivery and get_mailbox_sending_limits joined
     // send_message: an agent that sends needs to know whether it went out.
     expect(toolsForToolsets(["email"]).size).toBe(21);
-    expect(toolsForToolsets(["email_settings"]).size).toBe(36);
+    expect(toolsForToolsets(["email_settings"]).size).toBe(37);
+    expect(toolsForToolsets(["email_settings"]).has("prepare_private_chat")).toBe(true);
     expect(toolsForToolsets(["contacts"]).size).toBe(14);
     // 6 since respond_to_invitation (2026-11-15).
     expect(toolsForToolsets(["calendar"]).size).toBe(6);

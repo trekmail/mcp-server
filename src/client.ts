@@ -279,6 +279,22 @@ export class TrekMailClient {
     return this.request("GET", "billing/status");
   }
 
+  get serviceOrigin(): string {
+    return new URL(this.baseUrl).origin;
+  }
+
+  async preparePrivateChat(locale: string, minutes: number): Promise<unknown> {
+    try {
+      return await this.request("GET", "private-chat/setup", { query: { locale, minutes } });
+    } catch (error) {
+      if (error instanceof TrekMailApiError && error.statusCode === 404 && error.code !== "private_chat_unavailable") {
+        throw new TrekMailApiError(404, "private_chat_unavailable", "This service does not offer Private Chat setup.",
+          { hint: "Check the service version and feature availability. Do not retry automatically.", retryable: false, requestId: error.requestId });
+      }
+      throw error;
+    }
+  }
+
   async getSendingLimits(): Promise<unknown> {
     return this.request("GET", "sending-limits");
   }

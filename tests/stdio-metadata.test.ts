@@ -8,7 +8,7 @@ import lockMetadata from "../package-lock.json" with { type: "json" };
 import { PACKAGE_VERSION } from "../src/config.js";
 
 describe("stdio release metadata", () => {
-  it("advertises the installed package version and all 296 tools", async () => {
+  it("advertises the installed package version and all 297 tools", async () => {
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [
@@ -30,7 +30,7 @@ describe("stdio release metadata", () => {
     try {
       await client.connect(transport);
       expect(client.getServerVersion()?.version).toBe(packageMetadata.version);
-      expect((await client.listTools()).tools).toHaveLength(296);
+      expect((await client.listTools()).tools).toHaveLength(297);
     } finally {
       await client.close();
     }

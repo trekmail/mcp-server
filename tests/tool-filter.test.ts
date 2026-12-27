@@ -79,8 +79,8 @@ describe("stdio toolset filtering", () => {
     expect(writable).toContain("remove_shared_mailbox_member");
     expect(namesFor(undefined, ["shared_mailboxes:write"])).not.toContain("update_shared_mailbox_member");
   });
-  it("preserves all 296 tools when TREKMAIL_TOOLSETS is omitted", () => {
-    expect(namesFor()).toHaveLength(296);
+  it("preserves all 297 tools when TREKMAIL_TOOLSETS is omitted", () => {
+    expect(namesFor()).toHaveLength(297);
   });
 
   it("exposes email tools plus minimal mailbox discovery", () => {
@@ -182,7 +182,7 @@ describe("stdio toolset filtering", () => {
     // a folder share, which a mailbox-confined key never gets to do, and the
     // account default sending IP, which every domain on "inherit" follows.
     expect(namesFor(undefined, undefined, false, undefined, { domainIds: [7], mailboxIds: [9] }))
-      .toHaveLength(296 - accountWide.length - 2);
+      .toHaveLength(297 - accountWide.length - 2);
     expect(namesFor(undefined, undefined, false, undefined, { domainIds: [7], mailboxIds: null }))
       .not.toContain("set_account_sending_ip_default");
     expect(namesFor(undefined, undefined, false, undefined, { domainIds: null, mailboxIds: [9] }))

@@ -101,6 +101,7 @@ const NAMES_BY_TOOLSET: Readonly<Record<Toolset, readonly string[]>> = {
   ],
 
   email_settings: [
+    "prepare_private_chat",
     "create_private_note_encrypted",
     "list_private_notes",
     "get_private_note_status",
@@ -438,7 +439,7 @@ const POLICY_RULES: readonly PolicyRule[] = [
   rule("private-notes:consume", "destructive", ["consume_private_note_encrypted"]),
   rule("private-notes:settings:read", "read", ["get_private_note_settings"]),
   rule("private-notes:settings:write", "write", ["update_private_note_settings"]),
-  rule("account:read", "read", ["whoami", "get_account", "get_sending_limits"]),
+  rule("account:read", "read", ["whoami", "get_account", "get_sending_limits", "prepare_private_chat"]),
   rule("billing:read", "read", [
     "get_billing_status", "list_invoices", "get_dedicated_ip_addon", "get_dedicated_ip_pricing",
   ]),
@@ -787,7 +788,7 @@ for (const name of [...REQUIRES_ALL_DOMAINS, ...REQUIRES_ALL_MAILBOXES]) {
 export const TOOL_CATALOG: readonly ToolCatalogEntry[] = Object.freeze(entries);
 
 /** Bump whenever grouping/capability/safety semantics change. */
-export const TOOL_CATALOG_VERSION = "2026-12-08.1";
+export const TOOL_CATALOG_VERSION = "2026-12-27.1";
 
 function fnv1a(value: string): string {
   let hash = 0x811c9dc5;

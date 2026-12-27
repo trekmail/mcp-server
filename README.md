@@ -1,6 +1,6 @@
 # TrekMail MCP Server
 
-A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 296 agent tools. This is a thin adapter — all business logic lives in the TrekMail API; this server handles transport, authentication, retries, and safety gates.
+A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 297 agent tools. This is a thin adapter — all business logic lives in the TrekMail API; this server handles transport, authentication, retries, and safety gates.
 
 ## Glama
 
@@ -8,7 +8,7 @@ A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 296 ag
 
 On [Glama](https://glama.ai/mcp/servers/trekmail/mcp-server) you can browse the server's tools, check its quality score and try it online with the [MCP Inspector](https://glama.ai/mcp/inspector).
 
-Current release: package **1.21.1**, catalogue **2026-12-08.1**.
+Current release: package **1.22.0**, catalogue **2026-12-27.1**.
 
 ## Connect in Claude
 
@@ -52,7 +52,7 @@ The MCP server supports two independent token types. At least one is required:
 
 | Token | Env Var | Prefix | Unlocks |
 |-------|---------|--------|---------|
-| **Ops token** | `TREKMAIL_API_TOKEN` | `tm_live_` | 231 infrastructure tools (White Label branding, clients, team access, client storage limits and activity; domains; DNS; mailboxes; Drive; migrations; SMTP; dedicated sending IPs; tickets; account; billing; verifier; Cloudflare; and related administration) |
+| **Ops token** | `TREKMAIL_API_TOKEN` | `tm_live_` | 232 infrastructure tools (White Label branding, clients, team access, client storage limits and activity; domains; DNS; mailboxes; Drive; migrations; SMTP; dedicated sending IPs; tickets; account; billing; verifier; Cloudflare; and related administration) |
 | **Message token** | `TREKMAIL_MESSAGE_TOKEN` | `tm_msg_` | 65 message tools (messages, attachments, drafts, bulk actions, folders, scheduled send, contacts, contact groups, calendar, compose helpers, connected accounts, identities, templates, blocked senders) |
 
 Tools are registered conditionally — only token types you provide get their tools. You can supply one or both:
@@ -83,7 +83,7 @@ missing, why, and what to do. It exits when no token works.
 | `TREKMAIL_API_TOKEN` | At least one token | — | Ops token (must start with `tm_live_`) |
 | `TREKMAIL_MESSAGE_TOKEN` | At least one token | — | Message token (must start with `tm_msg_`) |
 | `TREKMAIL_TIMEOUT_MS` | No | `30000` | Request timeout in milliseconds. A value above 55000 also makes a whole tool call last that long: let your MCP client wait longer too |
-| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.21.1` | User-Agent header |
+| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.22.0` | User-Agent header |
 | `TREKMAIL_ALLOW_DESTRUCTIVE` | No | `false` | Enable high-impact changes (White Label access/branding, mailbox storage sizes and client storage limits, delete intents, domain deletion, forwarding, password changes, SMTP, sending IPs, credential revocation, Drive trash/purge, and message deletion) |
 | `TREKMAIL_ALLOW_SENDING` | No | `false` | Enable external sends, including `send_message` and White Label invitations |
 | `TREKMAIL_ALLOW_MIGRATION` | No | `false` | Enable migration write tools (`start_migration`, `retry_migration`, `delete_migration`, `delete_bulk_migration`, `update_bulk_migration_job_password`, `test_migration_connection`) |
@@ -119,12 +119,12 @@ TREKMAIL_SCOPE_AWARE_REGISTRATION=true \
 npm start
 ```
 
-## Tools (296)
+## Tools (297)
 
-> The full catalog is **296** tools over stdio. On the hosted **HTTP** transport
+> The full catalog is **297** tools over stdio. On the hosted **HTTP** transport
 > `drive_file_upload` is intentionally not registered (its `local_path` would read
 > files on our server — see the note in `src/tools/drive.ts`), so the HTTP MCP
-> exposes 295. Tools also split by token type: **65** need a message token
+> exposes 296. Tools also split by token type: **65** need a message token
 > (`tm_msg_`), the rest an ops token (`tm_live_`).
 > These are full catalog totals. A directory profile or a restricted grant can
 > expose a smaller set, including browser handoffs for sensitive setup.
@@ -826,6 +826,16 @@ Every mutating Drive tool stamps `actor_type='api_token'` and
 audit tab can filter by token. The mailbox/user context the token
 is acting on behalf of is preserved in the existing `mailbox_id` /
 `metadata.actor_user_id` fields.
+
+## Private Chat
+
+With `account:read` and the `email_settings` toolset, call `prepare_private_chat` over stdio or HTTP to get a browser setup page. The corresponding API is `GET /api/v1/private-chat/setup`. This read-only tool needs no send or destructive permission. It requires a TrekMail deployment with Private Chat enabled.
+
+`{"locale":"ru","minutes":15}` selects a Russian page with 15 minutes preselected. The default is English and 30 minutes. Choose 10, 15 or 30 minutes and a two-letter language from `en, es, fr, de, pt, it, nl, ru, zh, ja, ko, ar, he`.
+
+Use `data.setup_url` to open the page yourself. `data.guide_url` links to the instructions. The result includes message limits, `room_created=false`, `requires_user_action=true` and `meta.request_id`. Only the browser creates a room and starts the clock. Share the invitation directly with the person you expect. Keep the invitation fragment, messages and keys out of MCP. The agent cannot join, read messages or send an invitation with this tool.
+
+Invalid input is rejected before the request. An unavailable service reports `private_chat_unavailable`. Verify the deployment before trying again. For `invalid_chat_setup`, verify the API version and the HTTPS origin. Preserve the request ID when reporting a problem.
 
 ## Encrypted Private Notes
 
