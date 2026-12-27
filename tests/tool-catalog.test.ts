@@ -29,7 +29,7 @@ function registeredToolNames(): Set<string> {
 
 describe("tool catalog", () => {
   it("has an explicit version and deterministic parity hash", () => {
-    expect(TOOL_CATALOG_VERSION).toBe("2026-12-27.1");
+    expect(TOOL_CATALOG_VERSION).toBe("2026-12-27.2");
     expect(TOOL_CATALOG_HASH).toBe("b11aa0cf");
   });
 

@@ -2,13 +2,7 @@
 
 A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 297 agent tools. This is a thin adapter — all business logic lives in the TrekMail API; this server handles transport, authentication, retries, and safety gates.
 
-## Glama
-
-[![trekmail/mcp-server MCP server](https://glama.ai/mcp/servers/trekmail/mcp-server/badges/score.svg)](https://glama.ai/mcp/servers/trekmail/mcp-server)
-
-On [Glama](https://glama.ai/mcp/servers/trekmail/mcp-server) you can browse the server's tools, check its quality score and try it online with the [MCP Inspector](https://glama.ai/mcp/inspector).
-
-Current release: package **1.22.0**, catalogue **2026-12-27.1**.
+Current release: package **1.23.0**, catalogue **2026-12-27.2**.
 
 ## Connect in Claude
 
@@ -83,7 +77,7 @@ missing, why, and what to do. It exits when no token works.
 | `TREKMAIL_API_TOKEN` | At least one token | — | Ops token (must start with `tm_live_`) |
 | `TREKMAIL_MESSAGE_TOKEN` | At least one token | — | Message token (must start with `tm_msg_`) |
 | `TREKMAIL_TIMEOUT_MS` | No | `30000` | Request timeout in milliseconds. A value above 55000 also makes a whole tool call last that long: let your MCP client wait longer too |
-| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.22.0` | User-Agent header |
+| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.23.0` | User-Agent header |
 | `TREKMAIL_ALLOW_DESTRUCTIVE` | No | `false` | Enable high-impact changes (White Label access/branding, mailbox storage sizes and client storage limits, delete intents, domain deletion, forwarding, password changes, SMTP, sending IPs, credential revocation, Drive trash/purge, and message deletion) |
 | `TREKMAIL_ALLOW_SENDING` | No | `false` | Enable external sends, including `send_message` and White Label invitations |
 | `TREKMAIL_ALLOW_MIGRATION` | No | `false` | Enable migration write tools (`start_migration`, `retry_migration`, `delete_migration`, `delete_bulk_migration`, `update_bulk_migration_job_password`, `test_migration_connection`) |
@@ -200,7 +194,15 @@ writes and delegated access are removed.
 - **get_apple_mail_profile** — Generate a password-free Apple Mail `.mobileconfig` file as Base64 (13 locales)
 - **create_mailbox_generated_password** — Create mailbox with auto-generated one-time password (optional `storage_allocation_mb` carves out dedicated storage from the account pool; omit for shared, or for the client's `mailbox_size_mb` where a client storage limit sets one). Optional `client_auth_mode`; on an `app_password_only` mailbox the generated password opens TrekMail webmail only, so mail apps need **create_mailbox_app_password** next
 - **change_mailbox_password** — Change the password for a mailbox; while app passwords are enabled, resetting the mailbox password automatically revokes all its app passwords (`mailbox_password_reset`) (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
-- **update_mailbox** — Update a mailbox display name, a regular mailbox's webmail `conversation_view` preference, or its `drive_access` level (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
+- **update_mailbox** — Change a display name, `conversation_view`, `drive_access` or individual `webmail_services` switches. Requires `mailboxes:write` and `TREKMAIL_ALLOW_DESTRUCTIVE=true`.
+  - In `mail_admin`, read the saved choices with `get_mailbox` or `list_mailboxes` and `mailboxes:read`. A shared mailbox returns `null`. Configure its regular member mailbox.
+  - Example input for `update_mailbox` is `{"mailbox_id":42,"webmail_services":{"chat":false}}`. Only supplied switches change. Turning off `menu` preserves the individual choices. Reload Webmail to see changes.
+  - The menu needs `chat`, `notes` or `verifier`. The `invoices` preference is reserved for future use. Brand, membership and mailbox limits still apply. The verifier requires its own permissions on branded hosts.
+  - Handle `webmail_services_empty` by enabling a tool or hiding the menu. For `webmail_services_not_applicable`, choose a regular mailbox. On `webmail_services_unconfirmed`, check the mailbox before retrying. An older API may have applied other fields.
+  - Only the owner can manage the verifier policy. Read it with `get_mailbox` and `{"mailbox_id":42,"verifier_settings_only":true}` (both `mailboxes:read` and `verify:read`).
+  - Replace it in a separate `update_mailbox` call with `{"mailbox_id":42,"verifier_settings":{"enabled":true,"monthly_limit":100,"top_up":"request","allow_external":false}}` (both `mailboxes:write` and `verify:write`). All four fields are required. Use an integer from 1 to 100,000 and choose `none`, `request` or `purchase` for `top_up`. Only `idempotency_key` may accompany this update.
+  - The policy governs confirmed webmail checks. The purchase option allows use of the purchased balance within the mailbox cap. Only the signed-in billing owner can open checkout in webmail. The one-time payment adds credits to the company balance. It does not raise the mailbox limit or save a card. Saving it checks no addresses and spends no credits. Set menu visibility separately with `webmail_services.verifier`. Check `structuredContent.meta.purchase_available` in a successful reply. On `verifier_settings_unconfirmed`, read the policy before retrying. For errors, use `_meta["trekmail/error"]` to get the code, status, recovery hint and request ID when available.
+  - Check `meta.purchase_available` before choosing `top_up: "purchase"`. White Label customers can choose only `none` or `request`. On `verifier_purchase_unavailable`, ask the owner which of those two options to use.
 - **set_mailbox_storage** — Move a mailbox between shared storage (`null`) and a fixed size in MB, checked against the account pool and, in a domain under a client storage limit, that limit and its `mailbox_size_mb` (no shared storage there) (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
 - **set_mailboxes_drive_access** — Set `drive_access` on many mailboxes at once, chosen by explicit `mailbox_ids`, by `domain_id`, or `all`; shared mailboxes are skipped and counted (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
 - **suspend_mailbox_login** — Stop someone signing in to a mailbox while its mail keeps arriving: webmail/IMAP/SMTP and device passwords refused, open sessions ended, reset links dead, delivery untouched (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)

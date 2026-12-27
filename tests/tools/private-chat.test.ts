@@ -91,6 +91,14 @@ describe("Private Chat browser handoff", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("rejects unexpected chat limits", async () => {
+    for (const invalid of [{ name_max: 33 }, { message_max: 4000 }]) {
+      vi.stubGlobal("fetch", createMockFetch({ body: { data: { ...data, limits: { ...data.limits, ...invalid } }, meta } }));
+      const answer = await call({ locale: "ru", minutes: 15 });
+      expect(answer._meta).toMatchObject({ "trekmail/error": { code: "invalid_chat_setup", status: 502 } });
+    }
+  });
+
   it("does not direct callers to an unrelated service", async () => {
     const other = { ...data, setup_url: data.setup_url.replace("trekmail.test", "external.test"),
       guide_url: data.guide_url.replace("trekmail.test", "external.test") };

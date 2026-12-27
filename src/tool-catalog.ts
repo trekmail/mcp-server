@@ -788,7 +788,7 @@ for (const name of [...REQUIRES_ALL_DOMAINS, ...REQUIRES_ALL_MAILBOXES]) {
 export const TOOL_CATALOG: readonly ToolCatalogEntry[] = Object.freeze(entries);
 
 /** Bump whenever grouping/capability/safety semantics change. */
-export const TOOL_CATALOG_VERSION = "2026-12-27.1";
+export const TOOL_CATALOG_VERSION = "2026-12-27.2";
 
 function fnv1a(value: string): string {
   let hash = 0x811c9dc5;

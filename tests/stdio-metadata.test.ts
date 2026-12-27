@@ -30,7 +30,20 @@ describe("stdio release metadata", () => {
     try {
       await client.connect(transport);
       expect(client.getServerVersion()?.version).toBe(packageMetadata.version);
-      expect((await client.listTools()).tools).toHaveLength(297);
+      const { tools } = await client.listTools();
+      expect(tools).toHaveLength(297);
+      for (const name of ["get_mailbox", "list_mailboxes", "update_mailbox"]) {
+        const tool = tools.find(t => t.name === name);
+        expect(tool?.annotations?.readOnlyHint).toBe(name !== "update_mailbox");
+        expect(tool?.annotations?.destructiveHint).toBe(name === "update_mailbox");
+        expect(tool?._meta?.["openai/toolInvocation/invoking"]).toBeTruthy();
+        expect(tool?._meta?.["openai/toolInvocation/invoked"]).toBeTruthy();
+      }
+      const update = tools.find(t => t.name === "update_mailbox");
+      expect(update?.inputSchema.properties?.webmail_services).toMatchObject({
+        type: "object", additionalProperties: false,
+        properties: { menu: { type: "boolean" }, notes: { type: "boolean" } },
+      });
     } finally {
       await client.close();
     }

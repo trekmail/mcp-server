@@ -11,6 +11,15 @@ export interface ClientConfig {
   userAgent: string;
 }
 
+export type WebmailServices = Record<"menu" | "chat" | "notes" | "verifier" | "invoices", boolean>;
+
+export type MailboxVerifierSettings = {
+  enabled: boolean;
+  monthly_limit: number;
+  top_up: "none" | "request" | "purchase";
+  allow_external: boolean;
+};
+
 export interface ListParams {
   page?: number;
   per_page?: number;
@@ -741,6 +750,21 @@ export class TrekMailClient {
     return this.request("GET", `mailboxes/${id}`);
   }
 
+  async getMailboxVerifierSettings(id: number): Promise<unknown> {
+    return this.request("GET", `mailboxes/${id}/verifier-settings`);
+  }
+
+  async putMailboxVerifierSettings(
+    id: number,
+    settings: MailboxVerifierSettings,
+    idempotencyKey: string,
+  ): Promise<unknown> {
+    return this.request("PUT", `mailboxes/${id}/verifier-settings`, {
+      body: settings,
+      idempotencyKey,
+    });
+  }
+
   async getMailClientSetup(id: number, locale?: string): Promise<unknown> {
     return this.request("GET", `mailboxes/${id}/client-setup`, {
       query: locale ? { lang: locale } : undefined,
@@ -847,6 +871,7 @@ export class TrekMailClient {
       display_name?: string | null;
       conversation_view?: boolean;
       drive_access?: "full" | "attachments_only" | "disabled";
+      webmail_services?: Partial<WebmailServices>;
     },
     idempotencyKey: string,
   ): Promise<unknown> {

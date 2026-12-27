@@ -16,9 +16,9 @@ const output = {
     requires_user_action: z.literal(true),
     limits: z.object({
       participants: z.literal(2),
-      name_max: z.number().int().positive(),
+      name_max: z.literal(32),
       message_min: z.literal(1),
-      message_max: z.number().int().positive(),
+      message_max: z.literal(2000),
       unit: z.literal("UTF-16"),
     }),
   }),
@@ -28,7 +28,7 @@ const output = {
 export function registerPrivateChatTools(server: McpServer, client: TrekMailClient): void {
   server.registerTool("prepare_private_chat", {
     title: "Prepare Private Chat",
-    description: "Get a browser setup page for a two-person chat. Give the setup URL to the person starting the chat. Only they can create a room, invite a guest and approve entry in their browser. Never request or pass an invitation, name, message or key. No email is sent.",
+    description: "Get the browser setup page with account:read. Only the user creates a room and invites a guest. Never pass invitations, messages or keys.",
     inputSchema: z.object({
       locale: locale.optional().describe("Page language, default en"),
       minutes: minutes.optional().describe("Duration from browser creation, default 30 minutes"),

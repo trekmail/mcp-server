@@ -1,8 +1,84 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { TrekMailClient } from "../client.js";
+import { TrekMailApiError } from "../errors.js";
 import { idempotencyKey } from "../idempotency.js";
 import { callApi, errorResult, LOCAL_PART_PATTERN, LOCAL_PART_RULE } from "./util.js";
+
+const services = z.object({
+  menu: z.boolean().describe("Hide or show the menu without resetting tool choices."),
+  chat: z.boolean().describe("Private Chat"),
+  notes: z.boolean().describe("Private Notes, including the composer"),
+  verifier: z.boolean().describe("Email Verifier. Branded hosts still check access."),
+  invoices: z.boolean().describe("Save a future preference. Invoicing is not available yet."),
+});
+
+const verifierSettings = z.object({
+  enabled: z.boolean(),
+  monthly_limit: z.number().int().min(1).max(100000),
+  top_up: z.enum(["none", "request", "purchase"])
+    .describe("Wait, ask an administrator or allow purchased credits and owner checkout. Use purchase only when meta.purchase_available is true. Unavailable on White Label."),
+  allow_external: z.boolean()
+    .describe("Allow recipient checks in linked external accounts using this mailbox's limit. Does not affect shared mailboxes."),
+}).strict();
+
+function confirmedVerifierSettings(
+  response: unknown,
+  mailboxId: number,
+  expected?: z.infer<typeof verifierSettings>,
+) {
+  const parsed = z.object({
+    data: verifierSettings.extend({ mailbox_id: z.literal(mailboxId) }),
+    // Both handlers add this warning to successful idempotent PUT replays.
+    _idempotency_replay_warning: expected ? z.string().min(1).optional() : z.never().optional(),
+    meta: z.object({
+      preview: z.literal(false),
+      purchase_available: z.boolean(),
+      request_id: z.string().min(1).nullable(),
+    }),
+  }).strict().safeParse(response);
+  if (!parsed.success || (parsed.data.data.top_up === "purchase" && !parsed.data.meta.purchase_available)
+    || (expected && verifierSettings.keyof().options.some(
+    key => parsed.data.data[key] !== expected[key],
+  ))) {
+    throw new TrekMailApiError(502, "verifier_settings_unconfirmed",
+      "The API did not confirm the mailbox verifier policy.", {
+        hint: expected
+          ? "Read the policy with get_mailbox and verifier_settings_only=true before retrying."
+          : "Check the mailbox ID and whether the API supports verifier settings.",
+        retryable: false,
+      });
+  }
+  return parsed.data;
+}
+
+async function verifierResult(request: () => Promise<ReturnType<typeof confirmedVerifierSettings>>) {
+  let policy: ReturnType<typeof confirmedVerifierSettings> | undefined;
+  const answer = await mailboxResult(async () => {
+    policy = await request();
+    return policy;
+  });
+  if (!policy || answer.isError) return answer;
+  const id = policy.meta.request_id;
+  return { ...answer, structuredContent: policy, ...(id ? { _meta: { "trekmail/requestId": id } } : {}) };
+}
+
+async function mailboxResult(request: () => Promise<unknown>) {
+  let failure: TrekMailApiError | undefined;
+  const result = await callApi(async () => {
+    try {
+      return await request();
+    } catch (error) {
+      if (error instanceof TrekMailApiError) failure = error;
+      throw error;
+    }
+  });
+  if (!failure) return result;
+  return { ...result, _meta: {
+    "trekmail/error": { code: failure.code, status: failure.statusCode, hint: failure.hint,
+      request_id: failure.requestId, retryable: failure.retryable },
+  } };
+}
 
 export function registerMailboxTools(
   server: McpServer,
@@ -14,7 +90,11 @@ export function registerMailboxTools(
     {
       title: "List Mailboxes",
       description:
-        "List mailboxes on the TrekMail account. Supports filtering by domain and searching by address. Returns paginated results. Where app passwords are available, each mailbox carries app_passwords_count (active visible app passwords, excluding platform system credentials) and client_auth_mode: 'app_password_only' (mail apps need an app password) or 'password_or_app_password' (the mailbox password works in mail apps too).",
+        "List accessible mailboxes by domain or address. Includes saved webmail_services, plus app_passwords_count and client_auth_mode where supported.",
+      _meta: {
+        "openai/toolInvocation/invoking": "Listing mailboxes",
+        "openai/toolInvocation/invoked": "Mailboxes listed",
+      },
       inputSchema: {
         domain_id: z
           .number()
@@ -38,7 +118,7 @@ export function registerMailboxTools(
       },
     },
     async ({ domain_id, search, page, per_page }) => {
-      return callApi(() =>
+      return mailboxResult(() =>
         client.listMailboxes({ domain_id, search, page, per_page }),
       );
     },
@@ -49,17 +129,28 @@ export function registerMailboxTools(
     {
       title: "Get Mailbox",
       description:
-        "Get detailed information about a specific mailbox including its status, forwarding config, and domain. Where app passwords are available it also returns app_passwords_count (active visible app passwords, excluding platform system credentials) and client_auth_mode: 'app_password_only' means mail apps (IMAP, SMTP, ManageSieve, CalDAV/CardDAV) must sign in with an app password (see list_mailbox_app_passwords); 'password_or_app_password' means the mailbox password works in them too. TrekMail webmail always signs in with the mailbox password.",
-      inputSchema: {
+        "Read mailbox details and webmail_services. Owners can request the verifier policy alone with mailboxes:read and verify:read.",
+      _meta: {
+        "openai/toolInvocation/invoking": "Reading mailbox settings",
+        "openai/toolInvocation/invoked": "Mailbox settings received",
+      },
+      inputSchema: z.object({
         mailbox_id: z
           .number()
           .int()
           .positive()
           .describe("The mailbox ID to retrieve"),
-      },
+        verifier_settings_only: z.boolean().optional()
+          .describe("Return only the saved verifier policy. No addresses are checked or credits spent."),
+      }).strict(),
     },
-    async ({ mailbox_id }) => {
-      return callApi(() => client.getMailbox(mailbox_id));
+    async ({ mailbox_id, verifier_settings_only }) => {
+      if (verifier_settings_only) {
+        return verifierResult(async () => confirmedVerifierSettings(
+          await client.getMailboxVerifierSettings(mailbox_id), mailbox_id,
+        ));
+      }
+      return mailboxResult(() => client.getMailbox(mailbox_id));
     },
   );
 
@@ -198,8 +289,12 @@ export function registerMailboxTools(
     {
       title: "Update Mailbox",
       description:
-        "Update write-safe mailbox fields. display_name applies to regular and shared mailboxes. conversation_view controls webmail thread grouping for a regular mailbox and takes effect after page reload; shared mailboxes use the regular member mailbox's preference. drive_access controls whether this mailbox's user gets file storage in webmail. Does NOT touch identity (address/local_part), password, storage, or domain — use the dedicated tools for those (storage: set_mailbox_storage).",
-      inputSchema: {
+        "Edit a mailbox or webmail_services with mailboxes:write. Owners can save verifier_settings separately with both mailboxes:write and verify:write.",
+      _meta: {
+        "openai/toolInvocation/invoking": "Updating mailbox settings",
+        "openai/toolInvocation/invoked": "Mailbox settings updated",
+      },
+      inputSchema: z.object({
         mailbox_id: z
           .number()
           .int()
@@ -219,6 +314,12 @@ export function registerMailboxTools(
           .describe(
             "Whether webmail should group related messages into conversations for this regular mailbox. Set false to show every message separately. Takes effect after webmail reload. Leave undefined to keep the current preference.",
           ),
+        verifier_settings: verifierSettings.optional()
+          .describe("Replace the webmail policy. Saving it runs no checks and spends no credits. Set webmail_services.verifier separately for menu visibility."),
+        webmail_services: services.partial().strict()
+          .refine((patch) => Object.keys(patch).length > 0, "Choose at least one service setting.")
+          .optional()
+          .describe("Change only the supplied switches. Enable chat, notes or verifier when menu is on. Reload webmail to apply."),
         drive_access: z
           .enum(["full", "attachments_only", "disabled"])
           .optional()
@@ -229,7 +330,7 @@ export function registerMailboxTools(
           .string()
           .optional()
           .describe("Optional idempotency key"),
-      },
+      }).strict(),
       annotations: { destructiveHint: true },
     },
     async ({
@@ -237,18 +338,17 @@ export function registerMailboxTools(
       display_name,
       conversation_view,
       drive_access,
+      webmail_services,
+      verifier_settings,
       idempotency_key,
     }) => {
       if (!config?.allowDestructive) {
-        return errorResult(
-          "Destructive operations are disabled. Set TREKMAIL_ALLOW_DESTRUCTIVE=true to update mailbox fields.",
-        );
+        return mailboxResult(async () => {
+          throw new TrekMailApiError(403, "mailbox_writes_disabled", "Destructive operations are disabled.",
+            { hint: "Set TREKMAIL_ALLOW_DESTRUCTIVE=true to update mailbox fields.", retryable: false });
+        });
       }
-      const fields: {
-        display_name?: string | null;
-        conversation_view?: boolean;
-        drive_access?: "full" | "attachments_only" | "disabled";
-      } = {};
+      const fields: Parameters<TrekMailClient["updateMailbox"]>[1] = {};
       if (display_name !== undefined) {
         fields.display_name = display_name;
       }
@@ -260,12 +360,53 @@ export function registerMailboxTools(
       if (drive_access !== undefined) {
         fields.drive_access = drive_access;
       }
+      if (webmail_services !== undefined) {
+        fields.webmail_services = webmail_services;
+      }
+      if (verifier_settings !== undefined) {
+        return verifierResult(async () => {
+          if (Object.keys(fields).length) {
+            throw new TrekMailApiError(422, "verifier_settings_mixed",
+              "Verifier settings must be saved separately.", {
+                hint: "Send only mailbox_id, verifier_settings and an optional idempotency_key.",
+                retryable: false,
+              });
+          }
+          const key = idempotencyKey("update_mailbox", { mailbox_id, verifier_settings }, idempotency_key);
+          const response = await client.putMailboxVerifierSettings(mailbox_id, verifier_settings, key);
+          return confirmedVerifierSettings(response, mailbox_id, verifier_settings);
+        });
+      }
+      if (!Object.keys(fields).length) {
+        return mailboxResult(async () => {
+          throw new TrekMailApiError(422, "empty_mailbox_update", "No changes supplied.",
+            { hint: "Provide a mailbox field or a complete verifier_settings policy.", retryable: false });
+        });
+      }
       const idemKey = idempotencyKey(
         "update_mailbox",
         { mailbox_id, ...fields },
         idempotency_key,
       );
-      return callApi(() => client.updateMailbox(mailbox_id, fields, idemKey));
+      return mailboxResult(async () => {
+        const response = await client.updateMailbox(mailbox_id, fields, idemKey);
+        if (webmail_services) {
+          // Older servers ignore unknown PATCH fields and still return HTTP 200.
+          const parsed = z.object({ data: z.object({
+            id: z.literal(mailbox_id), webmail_services: services,
+          }) }).safeParse(response);
+          if (!parsed.success || Object.entries(webmail_services).some(
+            ([key, value]) => parsed.data.data.webmail_services[key as keyof typeof webmail_services] !== value,
+          )) {
+            throw new TrekMailApiError(502, "webmail_services_unconfirmed",
+              "The API did not confirm the requested webmail settings.", {
+                hint: "Check get_mailbox before retrying. Other fields may already have changed.",
+                retryable: false,
+              });
+          }
+        }
+        return response;
+      });
     },
   );
 
