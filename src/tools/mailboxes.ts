@@ -9,7 +9,7 @@ const services = z.object({
   menu: z.boolean().describe("Hide or show the menu without resetting tool choices."),
   chat: z.boolean().describe("Private Chat"),
   notes: z.boolean().describe("Private Notes, including the composer"),
-  verifier: z.boolean().describe("Email Verifier. Branded hosts still check access."),
+  verifier: z.boolean().describe("Email Verifier. Does not grant credits. Branded hosts still check access."),
   invoices: z.boolean().describe("Save a future preference. Invoicing is not available yet."),
 });
 
@@ -17,7 +17,7 @@ const verifierSettings = z.object({
   enabled: z.boolean(),
   monthly_limit: z.number().int().min(1).max(100000),
   top_up: z.enum(["none", "request", "purchase"])
-    .describe("Wait, ask an administrator or allow purchased credits and owner checkout. Use purchase only when meta.purchase_available is true. Unavailable on White Label."),
+    .describe("Wait, ask an administrator or allow purchased credits and owner checkout. Only request allows asking with spending disabled. Use purchase only when meta.purchase_available is true. Unavailable on White Label."),
   allow_external: z.boolean()
     .describe("Allow recipient checks in linked external accounts using this mailbox's limit. Does not affect shared mailboxes."),
 }).strict();
@@ -90,7 +90,7 @@ export function registerMailboxTools(
     {
       title: "List Mailboxes",
       description:
-        "List accessible mailboxes by domain or address. Includes saved webmail_services, plus app_passwords_count and client_auth_mode where supported.",
+        "List accessible mailboxes by domain or address. Includes effective webmail_services, plus app_passwords_count and client_auth_mode where supported.",
       _meta: {
         "openai/toolInvocation/invoking": "Listing mailboxes",
         "openai/toolInvocation/invoked": "Mailboxes listed",
@@ -129,7 +129,7 @@ export function registerMailboxTools(
     {
       title: "Get Mailbox",
       description:
-        "Read mailbox details and webmail_services. Owners can request the verifier policy alone with mailboxes:read and verify:read.",
+        "Read mailbox details and effective webmail_services, plus client_auth_mode and app_passwords_count where supported. With app_password_only the mailbox password signs in to TrekMail webmail only. Owners can request the verifier policy alone with mailboxes:read and verify:read.",
       _meta: {
         "openai/toolInvocation/invoking": "Reading mailbox settings",
         "openai/toolInvocation/invoked": "Mailbox settings received",
@@ -141,7 +141,7 @@ export function registerMailboxTools(
           .positive()
           .describe("The mailbox ID to retrieve"),
         verifier_settings_only: z.boolean().optional()
-          .describe("Return only the saved verifier policy. No addresses are checked or credits spent."),
+          .describe("Return the effective verifier policy. By default the mailbox can ask for credits but cannot spend them. No addresses are checked or credits spent."),
       }).strict(),
     },
     async ({ mailbox_id, verifier_settings_only }) => {
@@ -289,7 +289,7 @@ export function registerMailboxTools(
     {
       title: "Update Mailbox",
       description:
-        "Edit a mailbox or webmail_services with mailboxes:write. Owners can save verifier_settings separately with both mailboxes:write and verify:write.",
+        "Edit a mailbox or webmail_services with mailboxes:write. White Label starts with the menu off. Owners need verify:write too for separate verifier_settings.",
       _meta: {
         "openai/toolInvocation/invoking": "Updating mailbox settings",
         "openai/toolInvocation/invoked": "Mailbox settings updated",
@@ -319,7 +319,7 @@ export function registerMailboxTools(
         webmail_services: services.partial().strict()
           .refine((patch) => Object.keys(patch).length > 0, "Choose at least one service setting.")
           .optional()
-          .describe("Change only the supplied switches. Enable chat, notes or verifier when menu is on. Reload webmail to apply."),
+          .describe("Change only the supplied switches. Chat, notes and verification appear by default. Live White Label starts with menu and verifier off. Enable chat, notes or verifier when menu is on. Reload webmail to apply."),
         drive_access: z
           .enum(["full", "attachments_only", "disabled"])
           .optional()

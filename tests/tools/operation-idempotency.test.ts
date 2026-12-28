@@ -18,8 +18,9 @@ function harness(client: TrekMailClient) {
     handler: (input: Record<string, unknown>) => Promise<unknown>;
   }>();
   const server = {
-    registerTool(name: string, definition: { inputSchema: z.ZodRawShape }, handler: (input: Record<string, unknown>) => Promise<unknown>) {
-      tools.set(name, { schema: z.object(definition.inputSchema), handler });
+    registerTool(name: string, definition: { inputSchema: z.ZodRawShape | z.ZodObject<z.ZodRawShape> }, handler: (input: Record<string, unknown>) => Promise<unknown>) {
+      const { inputSchema } = definition;
+      tools.set(name, { schema: inputSchema instanceof z.ZodObject ? inputSchema : z.object(inputSchema), handler });
     },
   } as unknown as McpServer;
   const config: Config = {

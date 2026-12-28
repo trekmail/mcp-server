@@ -30,6 +30,15 @@ function harness(allowDestructive = true) {
 const saved = { menu: true, chat: false, notes: true, verifier: false, invoices: false };
 
 describe("mailbox service choices", () => {
+  it("describes effective settings and the brand exception", () => {
+    const { tools } = harness();
+    for (const name of ["list_mailboxes", "get_mailbox"]) {
+      expect(tools.get(name)!.definition.description).toContain("effective webmail_services");
+    }
+    expect(tools.get("get_mailbox")!.definition.description).toMatch(/app_password_only.*TrekMail webmail only/);
+    expect(tools.get("update_mailbox")!.definition.description).toContain("White Label");
+  });
+
   it("preserves false, leaves other switches alone and sends a fresh operation key", async () => {
     const { tools, change, updateMailbox } = harness();
     updateMailbox.mockResolvedValue({ data: { id: 9, webmail_services: saved } });
