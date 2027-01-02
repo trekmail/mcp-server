@@ -29,24 +29,24 @@ function registeredToolNames(): Set<string> {
 
 describe("tool catalog", () => {
   it("has an explicit version and deterministic parity hash", () => {
-    expect(TOOL_CATALOG_VERSION).toBe("2026-12-27.2");
-    expect(TOOL_CATALOG_HASH).toBe("b11aa0cf");
+    expect(TOOL_CATALOG_VERSION).toBe("2027-01-02.1");
+    expect(TOOL_CATALOG_HASH).toBe("b44fd177");
   });
 
-  it("covers all 297 registered tools exactly once", () => {
+  it("covers all 299 registered tools exactly once", () => {
     const registered = registeredToolNames();
     const catalogued = new Set(TOOL_CATALOG.map((entry) => entry.name));
 
-    expect(registered.size).toBe(297);
-    expect(TOOL_CATALOG).toHaveLength(297);
-    expect(TOOL_CATALOG_BY_NAME.size).toBe(297);
+    expect(registered.size).toBe(299);
+    expect(TOOL_CATALOG).toHaveLength(299);
+    expect(TOOL_CATALOG_BY_NAME.size).toBe(299);
     expect([...registered].filter((name) => !catalogued.has(name))).toEqual([]);
     expect([...catalogued].filter((name) => !registered.has(name))).toEqual([]);
   });
 
   it("keeps Dashboard and Webmail Drive in one toolset", () => {
     const drive = toolsForToolsets(["drive"]);
-    expect(drive.size).toBe(38);
+    expect(drive.size).toBe(40);
     expect(drive.has("drive_browse_folder")).toBe(true);
     expect(drive.has("drive_file_upload")).toBe(true);
     expect(drive.has("drive_device_create")).toBe(false);

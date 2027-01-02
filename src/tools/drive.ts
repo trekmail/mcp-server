@@ -162,6 +162,9 @@ function openedPath(handle: FileHandle, real: string): string {
  * description note steering the agent to next_cursor instead of
  * cranking per_page. The API caps at 200 server-side regardless.
  */
+const actingMailbox = z.number().int().positive().optional()
+  .describe("Use the specified personal mailbox's view of folders shared by domain. Requires the corresponding drive:mailbox permission.");
+
 export function registerDriveTools(
   server: McpServer,
   client: TrekMailClient,
@@ -226,8 +229,9 @@ export function registerDriveTools(
     {
       title: "Browse Drive Folder",
       description:
-        "List folders + files in one Drive folder (or root when folder_id is omitted). Cursor-paginated with an opaque next_cursor; default per_page=50, max 200. If the response has has_more=true, request the next page with the returned next_cursor — do not crank per_page. To find an item by name anywhere in the space, pass query instead of walking folders (no paging; if meta.*_truncated, use a longer part of the name).",
+        "Use mailbox_view=true with space mailbox:N for received folders, allowed domains and sharing revision. Omit query, per_page and limit in this view. Otherwise list folders and files in one Drive folder or the root. Cursor-paginated with an opaque next_cursor; default per_page=50, max 200. If the response has has_more=true, request the next page with the returned next_cursor — do not crank per_page. To find an item by name anywhere in the space, pass query instead of walking folders (no paging; if meta.*_truncated, use a longer part of the name).",
       inputSchema: {
+        mailbox_view: z.boolean().optional().describe("With space mailbox:N use the personal mailbox view, including shared folders. Read sharing_revision and domain_publication_id here."),
         space: z.string().describe("'account' | 'mailbox:N' | numeric space id"),
         folder_id: z.number().int().positive().nullable().optional(),
         sort: z.enum(["name", "size", "date"]).optional(),
@@ -243,12 +247,18 @@ export function registerDriveTools(
         limit: z.number().int().min(1).max(50).optional().describe("With query: max results per kind, default 20"),
       },
     },
-    async ({ space, folder_id, sort, dir, per_page, cursor, query, limit }) =>
-      callApi(() =>
+    async ({ space, folder_id, sort, dir, per_page, cursor, query, limit, mailbox_view }) => {
+      if (mailbox_view) {
+        if (!/^mailbox:[1-9]\d*$/.test(space) || query || limit || per_page) return errorResult("Use mailbox:N and omit query, limit and per_page for mailbox_view.");
+        const path = folder_id ? `folders/${folder_id}` : "folders";
+        return callApi(() => client.mailboxDrive(Number(space.slice(8)), "GET", path, { sort, dir, cursor }));
+      }
+      return callApi(() =>
         query !== undefined
           ? client.listDriveFolder(space, folder_id ?? null, { q: query, limit })
           : client.listDriveFolder(space, folder_id ?? null, { sort, dir, per_page, cursor }),
-      ),
+      );
+    },
   );
 
   server.registerTool(
@@ -297,9 +307,9 @@ export function registerDriveTools(
       title: "Get Drive File Download URL",
       description:
         "Returns a short-lived presigned URL (default ~5min) you can fetch directly to download the file bytes. URL forces attachment disposition. Does NOT stream bytes through MCP.",
-      inputSchema: { file_id: z.number().int().positive() },
+      inputSchema: { mailbox_id: actingMailbox, file_id: z.number().int().positive() },
     },
-    async ({ file_id }) => callApi(() => client.getDriveFileDownload(file_id)),
+    async ({ file_id, mailbox_id }) => callApi(() => mailbox_id ? client.mailboxDrive(mailbox_id, "GET", `files/${file_id}/download`) : client.getDriveFileDownload(file_id)),
   );
 
   server.registerTool(
@@ -307,15 +317,16 @@ export function registerDriveTools(
     {
       title: "Rename Drive File",
       description: "Rename a file. Validation: name passes the DriveItemName ruleset.",
-      inputSchema: {
+      inputSchema: { mailbox_id: actingMailbox,
         file_id: z.number().int().positive(),
         name: z.string().min(1).max(255),
       },
       annotations: { destructiveHint: true },
     },
-    async ({ file_id, name }) => {
+    async ({ mailbox_id, file_id, name }) => {
       const blocked = requireDestructive("file rename");
       if (blocked) return blocked;
+      if (mailbox_id) return callApi(() => client.mailboxDrive(mailbox_id, "PATCH", `files/${file_id}`, { name }));
       return callApi(() => client.renameDriveFile(file_id, name));
     },
   );
@@ -324,16 +335,17 @@ export function registerDriveTools(
     "drive_file_move",
     {
       title: "Move Drive File",
-      description: "Move a file to a different folder (folder_id=null moves to root).",
-      inputSchema: {
+      description: "Move a file to a different folder (folder_id=null moves to root). Within a received folder, both locations must belong to that same shared tree.",
+      inputSchema: { mailbox_id: actingMailbox,
         file_id: z.number().int().positive(),
         folder_id: z.number().int().positive().nullable(),
       },
       annotations: { destructiveHint: true },
     },
-    async ({ file_id, folder_id }) => {
+    async ({ mailbox_id, file_id, folder_id }) => {
       const blocked = requireDestructive("file move");
       if (blocked) return blocked;
+      if (mailbox_id) return callApi(() => client.mailboxDrive(mailbox_id, "POST", `files/${file_id}/move`, { folder_id }));
       return callApi(() => client.moveDriveFile(file_id, folder_id, randomUUID()));
     },
   );
@@ -343,12 +355,13 @@ export function registerDriveTools(
     {
       title: "Trash Drive File",
       description: "Soft-delete: file moves to trash and active share-links are revoked.",
-      inputSchema: { file_id: z.number().int().positive() },
+      inputSchema: { mailbox_id: actingMailbox, file_id: z.number().int().positive() },
       annotations: { destructiveHint: true },
     },
-    async ({ file_id }) => {
+    async ({ mailbox_id, file_id }) => {
       const blocked = requireDestructive("file trash");
       if (blocked) return blocked;
+      if (mailbox_id) return callApi(() => client.mailboxDrive(mailbox_id, "DELETE", `files/${file_id}`, {}));
       return callApi(() => client.trashDriveFile(file_id));
     },
   );
@@ -391,8 +404,10 @@ export function registerDriveTools(
     {
       title: "Create Drive Folder",
       description:
-        "Create a folder inside the space. parent_id=null creates at root. color is HEX (#RRGGBB); omitted = default slate gray. is_shared=true makes it visible to every mailbox in the account immediately (must be top-level — parent_id must be null when is_shared is true).",
+        "Create a folder inside the space. parent_id=null creates at root. color is HEX (#RRGGBB); omitted = default slate gray. Use is_shared=true only for account-wide sharing at the root. For domain sharing use space mailbox:N, mailbox_view=true and the current sharing_revision at the root.",
       inputSchema: {
+        mailbox_view: z.boolean().optional().describe("With space mailbox:N use the personal mailbox view, including shared folders. Read sharing_revision and domain_publication_id here."),
+        sharing_revision: z.number().int().nonnegative().optional().describe("Only with mailbox_view. Share a new root with the allowed domains at this revision. Omit to create privately."),
         space: z.string(),
         name: z.string().min(1).max(255),
         parent_id: z.number().int().positive().nullable().optional(),
@@ -401,9 +416,17 @@ export function registerDriveTools(
       },
       annotations: { destructiveHint: true },
     },
-    async ({ space, name, parent_id, color, is_shared }) => {
+    async ({ space, name, parent_id, color, is_shared, mailbox_view, sharing_revision }) => {
       const blocked = requireDestructive("folder create");
       if (blocked) return blocked;
+      if (mailbox_view || sharing_revision !== undefined) {
+        if (!mailbox_view || !/^mailbox:[1-9]\d*$/.test(space) || is_shared || (sharing_revision !== undefined && parent_id)) {
+          return errorResult("Use mailbox_view with mailbox:N. Domain sharing is only for root folders and cannot be combined with is_shared.");
+        }
+        return callApi(() => client.mailboxDrive(Number(space.slice(8)), "POST", "folders", {
+          name, parent_id, color, ...(sharing_revision !== undefined ? { share_target: "domains", sharing_revision } : {}),
+        }));
+      }
       return callApi(() => client.createDriveFolder(space, name, parent_id ?? null, color, is_shared, randomUUID()));
     },
   );
@@ -412,20 +435,22 @@ export function registerDriveTools(
     "drive_folder_update",
     {
       title: "Rename / Recolor Drive Folder",
-      description: "Update name and/or color. At least one must be set; both are optional independently.",
-      inputSchema: {
+      description: "Update the name or color, or both. With mailbox_id, include the name even when changing only the color. Recipients cannot rename the shared root.",
+      inputSchema: { mailbox_id: actingMailbox,
         folder_id: z.number().int().positive(),
         name: z.string().min(1).max(255).optional(),
         color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
       },
       annotations: { destructiveHint: true },
     },
-    async ({ folder_id, name, color }) => {
+    async ({ mailbox_id, folder_id, name, color }) => {
       const blocked = requireDestructive("folder update");
       if (blocked) return blocked;
       const changes: { name?: string; color?: string | null } = {};
       if (name !== undefined) changes.name = name;
       if (color !== undefined) changes.color = color;
+      if (mailbox_id && !name) return errorResult("Supply a name when editing a shared folder.");
+      if (mailbox_id) return callApi(() => client.mailboxDrive(mailbox_id, "PATCH", `folders/${folder_id}`, changes));
       return callApi(() => client.updateDriveFolder(folder_id, changes));
     },
   );
@@ -434,16 +459,17 @@ export function registerDriveTools(
     "drive_folder_move",
     {
       title: "Move Drive Folder",
-      description: "Re-parent a folder. parent_id=null moves to root. Cycle detection enforced server-side.",
-      inputSchema: {
+      description: "Move a folder. parent_id=null moves to root. Leave the shared root in place. Recipients can move contents only within the same shared tree.",
+      inputSchema: { mailbox_id: actingMailbox,
         folder_id: z.number().int().positive(),
         parent_id: z.number().int().positive().nullable(),
       },
       annotations: { destructiveHint: true },
     },
-    async ({ folder_id, parent_id }) => {
+    async ({ mailbox_id, folder_id, parent_id }) => {
       const blocked = requireDestructive("folder move");
       if (blocked) return blocked;
+      if (mailbox_id) return callApi(() => client.mailboxDrive(mailbox_id, "POST", `folders/${folder_id}/move`, { parent_id }));
       return callApi(() => client.moveDriveFolder(folder_id, parent_id, randomUUID()));
     },
   );
@@ -453,12 +479,13 @@ export function registerDriveTools(
     {
       title: "Trash Drive Folder",
       description: "Soft-delete folder + entire subtree (cascade). Active share-links on contained files are revoked.",
-      inputSchema: { folder_id: z.number().int().positive() },
+      inputSchema: { mailbox_id: actingMailbox, folder_id: z.number().int().positive() },
       annotations: { destructiveHint: true },
     },
-    async ({ folder_id }) => {
+    async ({ mailbox_id, folder_id }) => {
       const blocked = requireDestructive("folder trash");
       if (blocked) return blocked;
+      if (mailbox_id) return callApi(() => client.mailboxDrive(mailbox_id, "DELETE", `folders/${folder_id}`, {}));
       return callApi(() => client.trashDriveFolder(folder_id));
     },
   );
@@ -495,11 +522,59 @@ export function registerDriveTools(
   );
 
   server.registerTool(
+    "drive_folder_share_with_domains",
+    {
+      title: "Share Drive Folder with Allowed Domains",
+      description: "Share one personal root folder with eligible mailboxes on the domains approved by the administrator. Files remain in the owner's Drive and use its storage. Confirm sharing_domains first. Adding a domain does not expand an existing share. To include new domains, stop sharing and share again. Requires drive:mailbox:write and drive:mailbox:share. No public link is created.",
+      _meta: {
+        "openai/toolInvocation/invoking": "Sharing the folder with allowed domains",
+        "openai/toolInvocation/invoked": "Folder sharing updated",
+      },
+      inputSchema: z.object({
+        mailbox_id: z.number().int().positive().describe("Owner mailbox ID."),
+        folder_id: z.number().int().positive().describe("Top-level personal folder ID."),
+        sharing_revision: z.number().int().nonnegative().describe("Read sharing_revision from drive_browse_folder with mailbox_view enabled."),
+        idempotency_key: z.string().min(1).optional(),
+      }).strict(),
+      annotations: { destructiveHint: true, idempotentHint: true },
+    },
+    async ({ mailbox_id, folder_id, sharing_revision, idempotency_key }) => {
+      const blocked = requireDestructive("share a folder with domains");
+      if (blocked) return blocked;
+      return callApi(() => client.mailboxDrive(mailbox_id, "PUT", `folders/${folder_id}/domain-share`, { sharing_revision }, idempotency_key));
+    },
+  );
+
+  server.registerTool(
+    "drive_folder_stop_domain_sharing",
+    {
+      title: "Stop Sharing a Drive Folder with Domains",
+      description: "Revoke this publication from its owner mailbox. People lose access, files stay with the owner, and public file links are unchanged. Requires drive:mailbox:write and drive:mailbox:share.",
+      _meta: {
+        "openai/toolInvocation/invoking": "Removing folder access",
+        "openai/toolInvocation/invoked": "Folder access removed",
+      },
+      inputSchema: z.object({
+        mailbox_id: z.number().int().positive().describe("Owner mailbox ID."),
+        folder_id: z.number().int().positive(),
+        publication_id: z.number().int().positive().describe("Current domain_publication_id from drive_browse_folder with mailbox_view enabled."),
+        idempotency_key: z.string().min(1).optional(),
+      }).strict(),
+      annotations: { destructiveHint: true, idempotentHint: true },
+    },
+    async ({ mailbox_id, folder_id, publication_id, idempotency_key }) => {
+      const blocked = requireDestructive("stop sharing a folder with domains");
+      if (blocked) return blocked;
+      return callApi(() => client.mailboxDrive(mailbox_id, "DELETE", `folders/${folder_id}/domain-share`, { publication_id }, idempotency_key));
+    },
+  );
+
+  server.registerTool(
     "drive_folder_share_with_account",
     {
       title: "Share Drive Folder with the Account",
       description:
-        "Make this folder visible to every mailbox in the account. If the folder lives in a mailbox-personal Drive, the entire subtree (folders + files) is migrated to account-drive in one transaction; quota counters move from mailbox to account. Restrictions: folder must be top-level (parent_id=null); subtree must contain ≤ 1000 files; account pool must have room for the migrated bytes. Needs drive:account:write and drive:account:share. Idempotent — calling on an already-shared folder returns it unchanged.",
+        "Share with mailboxes that allow account-wide folders and have no separate client storage limit. This can include other clients. For selected domains use drive_folder_share_with_domains. If the folder lives in a mailbox-personal Drive, the entire subtree (folders + files) is migrated to account-drive in one transaction; quota counters move from mailbox to account. Restrictions: folder must be top-level (parent_id=null); subtree must contain ≤ 1000 files; account pool must have room for the migrated bytes. Needs drive:account:write and drive:account:share. Idempotent — calling on an already-shared folder returns it unchanged.",
       inputSchema: { folder_id: z.number().int().positive() },
       annotations: { destructiveHint: true },
     },
@@ -705,6 +780,7 @@ export function registerDriveTools(
       description:
         "Reserve quota and return presigned B2 PUT URLs. For files <100MB you get one URL; for larger files you get a multipart description (parts[]). The returned file row sits in pending_upload status until drive_upload_complete confirms B2 received the bytes.",
       inputSchema: {
+        mailbox_view: z.boolean().optional().describe("With space mailbox:N use the personal mailbox view, including shared folders. Read sharing_revision and domain_publication_id here."),
         space: z.string(),
         name: z.string().min(1).max(255),
         size_bytes: z.number().int().nonnegative(),
@@ -713,9 +789,15 @@ export function registerDriveTools(
       },
       annotations: { destructiveHint: true },
     },
-    async ({ space, name, size_bytes, folder_id, client_mime }) => {
+    async ({ space, name, size_bytes, folder_id, client_mime, mailbox_view }) => {
       const blocked = requireDestructive("upload initiate");
       if (blocked) return blocked;
+      if (mailbox_view) {
+        if (!/^mailbox:[1-9]\d*$/.test(space)) return errorResult("Use space mailbox:N for mailbox_view and mailbox_id N to complete or abort.");
+        return callApi(() => client.mailboxDrive(Number(space.slice(8)), "POST", "uploads", {
+          original_name: name, size_bytes, folder_id, client_mime,
+        }));
+      }
       return callApi(() =>
         client.initiateDriveUpload(space, name, size_bytes, folder_id ?? null, client_mime, randomUUID()),
       );
@@ -728,7 +810,7 @@ export function registerDriveTools(
       title: "Complete Drive Upload",
       description:
         "Finalise after the bytes are PUT to B2. Multipart calls must include parts:[{part_number,etag}] from each PUT response (etag stripped of B2's surrounding quotes). Single-PUT (small) calls send no parts.",
-      inputSchema: {
+      inputSchema: { mailbox_id: actingMailbox,
         file_id: z.number().int().positive(),
         parts: z
           .array(z.object({ part_number: z.number().int().positive(), etag: z.string() }))
@@ -736,9 +818,10 @@ export function registerDriveTools(
       },
       annotations: { destructiveHint: true },
     },
-    async ({ file_id, parts }) => {
+    async ({ mailbox_id, file_id, parts }) => {
       const blocked = requireDestructive("upload complete");
       if (blocked) return blocked;
+      if (mailbox_id) return callApi(() => client.mailboxDrive(mailbox_id, "POST", `uploads/${file_id}/complete`, { parts }));
       return callApi(() => client.completeDriveUpload(file_id, parts));
     },
   );
@@ -749,15 +832,16 @@ export function registerDriveTools(
       title: "Refresh Drive Upload Parts",
       description:
         "Re-presign expired part URLs for an in-flight multipart upload. Send the PartNumbers you still need.",
-      inputSchema: {
+      inputSchema: { mailbox_id: actingMailbox,
         file_id: z.number().int().positive(),
         part_numbers: z.array(z.number().int().positive()).min(1),
       },
       annotations: { destructiveHint: true },
     },
-    async ({ file_id, part_numbers }) => {
+    async ({ mailbox_id, file_id, part_numbers }) => {
       const blocked = requireDestructive("upload refresh-parts");
       if (blocked) return blocked;
+      if (mailbox_id) return callApi(() => client.mailboxDrive(mailbox_id, "POST", `uploads/${file_id}/refresh-parts`, { part_numbers }));
       return callApi(() => client.refreshDriveUploadParts(file_id, part_numbers));
     },
   );
@@ -767,12 +851,13 @@ export function registerDriveTools(
     {
       title: "Abort Drive Upload",
       description: "Cancel an in-flight upload, release the reserved quota, and clean up B2 multipart state.",
-      inputSchema: { file_id: z.number().int().positive() },
+      inputSchema: { mailbox_id: actingMailbox, file_id: z.number().int().positive() },
       annotations: { destructiveHint: true },
     },
-    async ({ file_id }) => {
+    async ({ mailbox_id, file_id }) => {
       const blocked = requireDestructive("upload abort");
       if (blocked) return blocked;
+      if (mailbox_id) return callApi(() => client.mailboxDrive(mailbox_id, "DELETE", `uploads/${file_id}/abort`, {}));
       return callApi(() => client.abortDriveUpload(file_id));
     },
   );

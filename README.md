@@ -1,8 +1,8 @@
 # TrekMail MCP Server
 
-A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 297 agent tools. This is a thin adapter — all business logic lives in the TrekMail API; this server handles transport, authentication, retries, and safety gates.
+A Model Context Protocol (MCP) server that exposes the TrekMail API v1 as 299 agent tools. This is a thin adapter — all business logic lives in the TrekMail API; this server handles transport, authentication, retries, and safety gates.
 
-Current release: package **1.23.0**, catalogue **2026-12-27.2**.
+Current release: package **1.24.0**, catalogue **2027-01-02.1**.
 
 ## Connect in Claude
 
@@ -46,7 +46,7 @@ The MCP server supports two independent token types. At least one is required:
 
 | Token | Env Var | Prefix | Unlocks |
 |-------|---------|--------|---------|
-| **Ops token** | `TREKMAIL_API_TOKEN` | `tm_live_` | 232 infrastructure tools (White Label branding, clients, team access, client storage limits and activity; domains; DNS; mailboxes; Drive; migrations; SMTP; dedicated sending IPs; tickets; account; billing; verifier; Cloudflare; and related administration) |
+| **Ops token** | `TREKMAIL_API_TOKEN` | `tm_live_` | 234 infrastructure tools (White Label branding, clients, team access, client storage limits and activity; domains; DNS; mailboxes; Drive; migrations; SMTP; dedicated sending IPs; tickets; account; billing; verifier; Cloudflare; and related administration) |
 | **Message token** | `TREKMAIL_MESSAGE_TOKEN` | `tm_msg_` | 65 message tools (messages, attachments, drafts, bulk actions, folders, scheduled send, contacts, contact groups, calendar, compose helpers, connected accounts, identities, templates, blocked senders) |
 
 Tools are registered conditionally — only token types you provide get their tools. You can supply one or both:
@@ -77,7 +77,7 @@ missing, why, and what to do. It exits when no token works.
 | `TREKMAIL_API_TOKEN` | At least one token | — | Ops token (must start with `tm_live_`) |
 | `TREKMAIL_MESSAGE_TOKEN` | At least one token | — | Message token (must start with `tm_msg_`) |
 | `TREKMAIL_TIMEOUT_MS` | No | `30000` | Request timeout in milliseconds. A value above 55000 also makes a whole tool call last that long: let your MCP client wait longer too |
-| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.23.0` | User-Agent header |
+| `TREKMAIL_USER_AGENT` | No | `trekmail-mcp/1.24.0` | User-Agent header |
 | `TREKMAIL_ALLOW_DESTRUCTIVE` | No | `false` | Enable high-impact changes (White Label access/branding, mailbox storage sizes and client storage limits, delete intents, domain deletion, forwarding, password changes, SMTP, sending IPs, credential revocation, Drive trash/purge, and message deletion) |
 | `TREKMAIL_ALLOW_SENDING` | No | `false` | Enable external sends, including `send_message` and White Label invitations |
 | `TREKMAIL_ALLOW_MIGRATION` | No | `false` | Enable migration write tools (`start_migration`, `retry_migration`, `delete_migration`, `delete_bulk_migration`, `update_bulk_migration_job_password`, `test_migration_connection`) |
@@ -90,7 +90,7 @@ Tool visibility is the intersection of token capability, `TREKMAIL_TOOLSETS`,
 also does not get `update_account`, `set_client_limit` or `remove_client_limit`,
 which the API refuses to it whatever its scopes; `update_account` and
 `drive_folder_stop_sharing` are withheld from a token limited to some mailboxes
-(no mailbox stops a folder share, as in webmail). Runtime API authorization remains
+(only account managers stop account-wide sharing). Runtime API authorization remains
 authoritative. Account Drive and Mailbox Drive deliberately share one `drive`
 toolset; all White Label capabilities share `white_label`. The concrete resource,
 membership, entitlement, and token constraints decide what a call can access:
@@ -113,12 +113,18 @@ TREKMAIL_SCOPE_AWARE_REGISTRATION=true \
 npm start
 ```
 
-## Tools (297)
+## Mailbox folder sharing
 
-> The full catalog is **297** tools over stdio. On the hosted **HTTP** transport
+Use `get_mailbox` to read `drive_folder_sharing`. Give `update_mailbox` a policy such as `{"mode":"domains","domain_ids":[7,11],"revision":2}`. For `set_mailboxes_drive_access` omit the revision and choose one selector. `private` disables shared folders only. `account` restores the existing account-wide option. Links and email attachments have separate rules.
+
+With `drive_browse_folder` use `space: "mailbox:12"` and `mailbox_view: true`. Confirm the domains and pass `sharing_revision` to `drive_folder_share_with_domains`. Revoke with `drive_folder_stop_domain_sharing` and the current `publication_id`. These tools need both `drive:mailbox:write` and `drive:mailbox:share`. Browsing needs `drive:mailbox:read`. A recipient uses their own mailbox ID, including `mailbox_id` for file operations and upload completion.
+
+## Tools (299)
+
+> The full catalog is **299** tools over stdio. On the hosted **HTTP** transport
 > `drive_file_upload` is intentionally not registered (its `local_path` would read
 > files on our server — see the note in `src/tools/drive.ts`), so the HTTP MCP
-> exposes 296. Tools also split by token type: **65** need a message token
+> exposes 298. Tools also split by token type: **65** need a message token
 > (`tm_msg_`), the rest an ops token (`tm_live_`).
 > These are full catalog totals. A directory profile or a restricted grant can
 > expose a smaller set, including browser handoffs for sensitive setup.
@@ -194,7 +200,7 @@ writes and delegated access are removed.
 - **get_apple_mail_profile** — Generate a password-free Apple Mail `.mobileconfig` file as Base64 (13 locales)
 - **create_mailbox_generated_password** — Create mailbox with auto-generated one-time password (optional `storage_allocation_mb` carves out dedicated storage from the account pool; omit for shared, or for the client's `mailbox_size_mb` where a client storage limit sets one). Optional `client_auth_mode`; on an `app_password_only` mailbox the generated password opens TrekMail webmail only, so mail apps need **create_mailbox_app_password** next
 - **change_mailbox_password** — Change the password for a mailbox; while app passwords are enabled, resetting the mailbox password automatically revokes all its app passwords (`mailbox_password_reset`) (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
-- **update_mailbox** — Change a display name, `conversation_view`, `drive_access` or individual `webmail_services` switches. Requires `mailboxes:write` and `TREKMAIL_ALLOW_DESTRUCTIVE=true`.
+- **update_mailbox** — Change a display name, `conversation_view`, `drive_access`, `drive_folder_sharing` or individual `webmail_services` switches. Requires `mailboxes:write` and `TREKMAIL_ALLOW_DESTRUCTIVE=true`.
   - In `mail_admin`, read the effective choices with `get_mailbox` or `list_mailboxes` and `mailboxes:read`. A shared mailbox returns `null`. Configure its regular member mailbox.
   - Chat, notes and verification appear by default. With live White Label, both the menu and verifier start off. Saved switches take precedence. With no policy the user can check one address free and ask the owner for credits. Spending is off. A saved policy with spending off allows requests only for `top_up: "request"`.
   - Example input for `update_mailbox` is `{"mailbox_id":42,"webmail_services":{"chat":false}}`. Only supplied switches change. Turning off `menu` preserves the individual choices. Reload Webmail to see changes.
@@ -205,7 +211,7 @@ writes and delegated access are removed.
   - The policy governs confirmed webmail checks. The purchase option allows use of the purchased balance within the mailbox cap. Only the signed-in billing owner can open checkout in webmail. The one-time payment adds credits to the company balance. It does not raise the mailbox limit or save a card. Saving it checks no addresses and spends no credits. Set menu visibility separately with `webmail_services.verifier`. Check `structuredContent.meta.purchase_available` in a successful reply. On `verifier_settings_unconfirmed`, read the policy before retrying. For errors, use `_meta["trekmail/error"]` to get the code, status, recovery hint and request ID when available.
   - Check `meta.purchase_available` before choosing `top_up: "purchase"`. White Label customers can choose only `none` or `request`. On `verifier_purchase_unavailable`, ask the owner which of those two options to use.
 - **set_mailbox_storage** — Move a mailbox between shared storage (`null`) and a fixed size in MB, checked against the account pool and, in a domain under a client storage limit, that limit and its `mailbox_size_mb` (no shared storage there) (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
-- **set_mailboxes_drive_access** — Set `drive_access` on many mailboxes at once, chosen by explicit `mailbox_ids`, by `domain_id`, or `all`; shared mailboxes are skipped and counted (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
+- **set_mailboxes_drive_access** — Set `drive_access`, `drive_folder_sharing` or both on many mailboxes at once, chosen by explicit `mailbox_ids`, by `domain_id`, or `all`; shared mailboxes are skipped and counted (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
 - **suspend_mailbox_login** — Stop someone signing in to a mailbox while its mail keeps arriving: webmail/IMAP/SMTP and device passwords refused, open sessions ended, reset links dead, delivery untouched (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
 - **resume_mailbox_login** — Lift a sign-in suspension; device passwords revoked by it are not restored (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
 - **set_mailboxes_login_access** — Suspend or restore sign-in on many mailboxes, chosen by explicit `mailbox_ids`, by `domain_id`, or `all`; shared, paused and trashed mailboxes are skipped and counted (gated: `TREKMAIL_ALLOW_DESTRUCTIVE`)
@@ -734,7 +740,7 @@ Additionally, each write tool requires a per-call confirmation parameter (`confi
 
 ## Drive Tools
 
-42 tools for the `/api/v1/drive/*` REST surface (38 file/folder/share/addon
+44 tools for the `/api/v1/drive/*` REST surface (40 file/folder/share/addon
 tools + 4 sync-device password tools added 2026-05-23). Drive is available
 through both the TrekMail REST API and this MCP server when the ops token
 has the matching Drive scopes. See the TrekMail app/API docs for the full
@@ -752,6 +758,7 @@ REST reference.
 | `drive_file_download_url` | Short-lived download URL (forced attachment) |
 | `drive_file_rename` / `_move` / `_trash` / `_restore` / `_purge` | File CRUD |
 | `drive_folder_create` / `_update` / `_move` / `_trash` / `_restore` / `_purge` | Folder CRUD; `_update` accepts `name` and/or `color` (#RRGGBB); `_create` accepts `is_shared` to publish to the whole account immediately |
+| `drive_folder_share_with_domains` / `drive_folder_stop_domain_sharing` | Publish a personal root to approved domains or revoke it. Requires both mailbox write and share scopes. |
 | `drive_folder_share_with_account` / `_stop_sharing` | Toggle whether a folder is visible to every mailbox in the account (Phase H — moves the folder + subtree from mailbox-personal Drive to account-drive when needed). A mailbox under a client storage limit cannot share out and does not see shared folders (`shared_folder_client_storage_limit`). Stopping a share needs a connection that is not restricted to mailboxes (`shared_folder_stop_sharing_admin_only`) |
 | `drive_trash_list` / `_empty` | Trash listing + nuke |
 | `drive_bulk_trash` / `_restore` / `_move` / `_purge` | One call, N items (cap 5000) |
@@ -785,7 +792,7 @@ Drive API/MCP scopes:
 | `drive:account:purge` | Permanently purge trashed Account Drive files/folders and empty trash |
 | `drive:mailbox:read` | Browse mailbox Drive spaces allowed by token mailbox constraints |
 | `drive:mailbox:write` | Upload and mutate files/folders in allowed mailbox Drive spaces |
-| `drive:mailbox:share` | Create and revoke public share links for allowed mailbox Drive files |
+| `drive:mailbox:share` | Create and revoke file links. With `drive:mailbox:write`, publish personal folders to approved domains or stop sharing them |
 | `drive:mailbox:purge` | Permanently purge trashed files/folders in allowed mailbox Drive spaces |
 | `drive:addon:read` | Read Drive Storage Add-on status, pricing, and cancellation preview |
 

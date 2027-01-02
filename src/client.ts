@@ -250,6 +250,12 @@ export function makeClientConfig(config: Config, token: string): ClientConfig {
   };
 }
 
+export interface DriveSharingSetting {
+  mode: "private" | "domains" | "account";
+  domain_ids?: number[];
+  revision?: number;
+}
+
 export class TrekMailClient {
   private readonly baseUrl: string;
   private token: string;
@@ -871,6 +877,7 @@ export class TrekMailClient {
       display_name?: string | null;
       conversation_view?: boolean;
       drive_access?: "full" | "attachments_only" | "disabled";
+      drive_folder_sharing?: DriveSharingSetting;
       webmail_services?: Partial<WebmailServices>;
     },
     idempotencyKey: string,
@@ -895,7 +902,8 @@ export class TrekMailClient {
 
   async setMailboxesDriveAccess(
     body: {
-      drive_access: "full" | "attachments_only" | "disabled";
+      drive_access?: "full" | "attachments_only" | "disabled";
+      drive_folder_sharing?: DriveSharingSetting;
       mailbox_ids?: number[];
       domain_id?: number;
       all?: boolean;
@@ -2379,6 +2387,17 @@ export class TrekMailClient {
     return this.request("DELETE", `drive/folders/${folderId}:purge`, {
       idempotencyKey: randomUUID(),
     });
+  }
+
+  async mailboxDrive(
+    mailboxId: number,
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+    path: string,
+    fields: Record<string, unknown> = {},
+    idempotencyKey?: string,
+  ): Promise<unknown> {
+    return this.request(method, `drive/spaces/mailbox:${mailboxId}/mailbox-view/${path}`,
+      method === "GET" ? { query: fields } : { body: fields, idempotencyKey: idempotencyKey ?? randomUUID() });
   }
 
   async shareDriveFolderWithAccount(folderId: number, idempotencyKey?: string): Promise<unknown> {

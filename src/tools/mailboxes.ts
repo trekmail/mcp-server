@@ -5,6 +5,36 @@ import { TrekMailApiError } from "../errors.js";
 import { idempotencyKey } from "../idempotency.js";
 import { callApi, errorResult, LOCAL_PART_PATTERN, LOCAL_PART_RULE } from "./util.js";
 
+const sharingPolicy = z.object({
+  mode: z.enum(["private", "domains", "account"]).describe(
+    "private disables shared folders only. domains allows the specified domains. When both mailboxes use domains, each list must include the other's domain. account allows account-wide folders, including other clients, and incoming folders shared with this domain."),
+  domain_ids: z.array(z.number().int().positive()).max(1000).optional()
+    .describe("Required only for domains. Use list_domains to find IDs. This replaces the previous list."),
+  revision: z.number().int().nonnegative().optional().describe("Current revision from get_mailbox, for single-mailbox changes only."),
+}).strict();
+
+function sharingError(policy: z.infer<typeof sharingPolicy>, bulk: boolean) {
+  const ids = policy.domain_ids ?? [];
+  if ((policy.mode === "domains") !== (ids.length > 0) || new Set(ids).size !== ids.length) {
+    return errorResult("API Error [invalid_sharing]: Supply distinct domain_ids for domains. Omit domain_ids for private or account.");
+  }
+  if (bulk && policy.revision !== undefined) return errorResult("API Error [invalid_sharing]: Omit revision for a bulk change.");
+  return null;
+}
+
+function confirmSharing(response: unknown, expected: z.infer<typeof sharingPolicy>) {
+  const data = z.object({ data: z.object({ drive_folder_sharing: z.object({
+    mode: z.string(), domain_ids: z.array(z.number()).optional(),
+  }) }) }).safeParse(response);
+  const ids = expected.domain_ids ?? [];
+  const actual = data.success ? data.data.data.drive_folder_sharing : null;
+  if (!actual || actual.mode !== expected.mode || (actual.domain_ids?.length ?? 0) !== ids.length ||
+      ids.some(id => !actual.domain_ids?.includes(id))) {
+    throw new TrekMailApiError(502, "drive_sharing_unconfirmed", "The API did not confirm this folder sharing setting.",
+      { hint: "Read get_mailbox before retrying. Other fields may already have changed.", retryable: false });
+  }
+}
+
 const services = z.object({
   menu: z.boolean().describe("Hide or show the menu without resetting tool choices."),
   chat: z.boolean().describe("Private Chat"),
@@ -90,7 +120,7 @@ export function registerMailboxTools(
     {
       title: "List Mailboxes",
       description:
-        "List accessible mailboxes by domain or address. Includes effective webmail_services, plus app_passwords_count and client_auth_mode where supported.",
+        "List accessible mailboxes by domain or address. Includes drive_access, drive_folder_sharing and effective webmail_services, plus app_passwords_count and client_auth_mode where supported.",
       _meta: {
         "openai/toolInvocation/invoking": "Listing mailboxes",
         "openai/toolInvocation/invoked": "Mailboxes listed",
@@ -129,7 +159,7 @@ export function registerMailboxTools(
     {
       title: "Get Mailbox",
       description:
-        "Read mailbox details and effective webmail_services, plus client_auth_mode and app_passwords_count where supported. With app_password_only the mailbox password signs in to TrekMail webmail only. Owners can request the verifier policy alone with mailboxes:read and verify:read.",
+        "Read mailbox details, drive_access, drive_folder_sharing (mode, domain_ids, revision) and effective webmail_services, plus client_auth_mode and app_passwords_count where supported. With app_password_only the mailbox password signs in to TrekMail webmail only. Owners can request the verifier policy alone with mailboxes:read and verify:read.",
       _meta: {
         "openai/toolInvocation/invoking": "Reading mailbox settings",
         "openai/toolInvocation/invoked": "Mailbox settings received",
@@ -289,7 +319,7 @@ export function registerMailboxTools(
     {
       title: "Update Mailbox",
       description:
-        "Edit a mailbox or webmail_services with mailboxes:write. White Label starts with the menu off. Owners need verify:write too for separate verifier_settings.",
+        "Edit a mailbox, drive_folder_sharing or webmail_services with mailboxes:write. Sharing does not change file links or email attachments. White Label starts with the menu off. Owners need verify:write too for separate verifier_settings.",
       _meta: {
         "openai/toolInvocation/invoking": "Updating mailbox settings",
         "openai/toolInvocation/invoked": "Mailbox settings updated",
@@ -320,6 +350,7 @@ export function registerMailboxTools(
           .refine((patch) => Object.keys(patch).length > 0, "Choose at least one service setting.")
           .optional()
           .describe("Change only the supplied switches. Chat, notes and verification appear by default. Live White Label starts with menu and verifier off. Enable chat, notes or verifier when menu is on. Reload webmail to apply."),
+        drive_folder_sharing: sharingPolicy.optional().describe("Change who may exchange Drive folders. Omit to preserve the current audience."),
         drive_access: z
           .enum(["full", "attachments_only", "disabled"])
           .optional()
@@ -338,6 +369,7 @@ export function registerMailboxTools(
       display_name,
       conversation_view,
       drive_access,
+      drive_folder_sharing,
       webmail_services,
       verifier_settings,
       idempotency_key,
@@ -356,6 +388,11 @@ export function registerMailboxTools(
       // grouping and must not be dropped as an omitted optional parameter.
       if (conversation_view !== undefined) {
         fields.conversation_view = conversation_view;
+      }
+      if (drive_folder_sharing) {
+        const error = sharingError(drive_folder_sharing, false);
+        if (error) return error;
+        fields.drive_folder_sharing = drive_folder_sharing;
       }
       if (drive_access !== undefined) {
         fields.drive_access = drive_access;
@@ -390,6 +427,7 @@ export function registerMailboxTools(
       );
       return mailboxResult(async () => {
         const response = await client.updateMailbox(mailbox_id, fields, idemKey);
+        if (drive_folder_sharing) confirmSharing(response, drive_folder_sharing);
         if (webmail_services) {
           // Older servers ignore unknown PATCH fields and still return HTTP 200.
           const parsed = z.object({ data: z.object({
@@ -459,12 +497,18 @@ export function registerMailboxTools(
   server.registerTool(
     "set_mailboxes_drive_access",
     {
-      title: "Set Drive Access On Many Mailboxes",
+      title: "Set Drive Access and Folder Sharing for Mailboxes",
+      _meta: {
+        "openai/toolInvocation/invoking": "Applying mailbox Drive settings",
+        "openai/toolInvocation/invoked": "Mailbox Drive settings applied",
+      },
       description:
-        "Set the Drive access level on many mailboxes at once. Choose the mailboxes with exactly ONE of: mailbox_ids (an explicit list), domain_id (every mailbox on that domain — the usual choice for a reseller applying a rule to one client), or all (every mailbox on the account). Shared mailboxes in the selection are skipped, since they have no Drive of their own. Nothing is deleted: files already stored stay until they are removed. Returns how many mailboxes matched, how many changed, and how many were skipped; mailboxes already on the requested level count as matched but not updated, so the call is safe to repeat.",
+        "Set drive_access, drive_folder_sharing or both with mailboxes:write. Omitted settings are preserved. Folder-only changes skip mailboxes without full Drive. Choose the mailboxes with exactly ONE of: mailbox_ids (an explicit list), domain_id (every mailbox on that domain — the usual choice for a reseller applying a rule to one client), or all (every mailbox on the account). Shared mailboxes in the selection are skipped, since they have no Drive of their own. Nothing is deleted: files already stored stay until they are removed. Returns how many mailboxes matched, how many changed, and how many were skipped; mailboxes already on the requested level count as matched but not updated, so the call is safe to repeat.",
       inputSchema: {
+        drive_folder_sharing: sharingPolicy.optional().describe("Change who may exchange Drive folders. Omit to preserve the current audience."),
         drive_access: z
           .enum(["full", "attachments_only", "disabled"])
+          .optional()
           .describe(
             "'full' is everything: browse, upload, share, sync. 'attachments_only' removes Drive from webmail but keeps sending files over 18MB as a link (those uploads are deleted after 30 days). 'disabled' also refuses to attach files over 18MB.",
           ),
@@ -491,7 +535,7 @@ export function registerMailboxTools(
       },
       annotations: { destructiveHint: true },
     },
-    async ({ drive_access, mailbox_ids, domain_id, all, idempotency_key }) => {
+    async ({ drive_access, drive_folder_sharing, mailbox_ids, domain_id, all, idempotency_key }) => {
       if (!config?.allowDestructive) {
         return errorResult(
           "Destructive operations are disabled. Set TREKMAIL_ALLOW_DESTRUCTIVE=true to change Drive access.",
@@ -511,12 +555,14 @@ export function registerMailboxTools(
         );
       }
 
-      const body: {
-        drive_access: "full" | "attachments_only" | "disabled";
-        mailbox_ids?: number[];
-        domain_id?: number;
-        all?: boolean;
-      } = { drive_access };
+      if (!drive_access && !drive_folder_sharing) return errorResult("Provide drive_access, drive_folder_sharing or both.");
+      const body: Parameters<TrekMailClient["setMailboxesDriveAccess"]>[0] = {};
+      if (drive_access) body.drive_access = drive_access;
+      if (drive_folder_sharing) {
+        const error = sharingError(drive_folder_sharing, true);
+        if (error) return error;
+        body.drive_folder_sharing = drive_folder_sharing;
+      }
       if (mailbox_ids !== undefined) {
         body.mailbox_ids = mailbox_ids;
       }
@@ -533,7 +579,11 @@ export function registerMailboxTools(
         idempotency_key,
       );
 
-      return callApi(() => client.setMailboxesDriveAccess(body, idemKey));
+      return mailboxResult(async () => {
+        const response = await client.setMailboxesDriveAccess(body, idemKey);
+        if (drive_folder_sharing) confirmSharing(response, drive_folder_sharing);
+        return response;
+      });
     },
   );
 

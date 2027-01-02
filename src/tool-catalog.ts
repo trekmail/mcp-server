@@ -184,6 +184,8 @@ const NAMES_BY_TOOLSET: Readonly<Record<Toolset, readonly string[]>> = {
     "drive_folder_trash",
     "drive_folder_restore",
     "drive_folder_purge",
+    "drive_folder_share_with_domains",
+    "drive_folder_stop_domain_sharing",
     "drive_folder_share_with_account",
     "drive_folder_stop_sharing",
     "drive_trash_list",
@@ -639,6 +641,9 @@ const POLICY_RULES: readonly PolicyRule[] = [
   rule("drive:account:write", "write", [
     "drive_folder_share_with_account", "drive_folder_stop_sharing",
   ], ["drive:account:share"]),
+  rule("drive:mailbox:write", "write", [
+    "drive_folder_share_with_domains", "drive_folder_stop_domain_sharing",
+  ], ["drive:mailbox:share"]),
   rule(DRIVE_SHARE, "read", ["drive_share_list"]),
   rule(DRIVE_SHARE, "write", ["drive_share_create"]),
   rule(DRIVE_SHARE, "destructive", ["drive_share_revoke"]),
@@ -788,7 +793,7 @@ for (const name of [...REQUIRES_ALL_DOMAINS, ...REQUIRES_ALL_MAILBOXES]) {
 export const TOOL_CATALOG: readonly ToolCatalogEntry[] = Object.freeze(entries);
 
 /** Bump whenever grouping/capability/safety semantics change. */
-export const TOOL_CATALOG_VERSION = "2026-12-27.2";
+export const TOOL_CATALOG_VERSION = "2027-01-02.1";
 
 function fnv1a(value: string): string {
   let hash = 0x811c9dc5;
